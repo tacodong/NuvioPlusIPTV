@@ -49,7 +49,7 @@ class LiveTvPlaylistStreamingTest {
     }
 
     private suspend fun build(repo: LiveTvRepository): Unit = suspendCoroutineUninterceptedOrReturn { continuation ->
-        LiveTvRepository::class.java.declaredMethods.single { it.name == "buildChannels" }.apply { isAccessible = true }
+        LiveTvRepository::class.java.declaredMethods.single { it.name == "buildChannels" || (it.name.startsWith("buildChannels-") && !it.name.endsWith("\$default")) }.apply { isAccessible = true }
             .invoke(repo, "fixture", continuation)
     }
 
@@ -144,5 +144,41 @@ class LiveTvPlaylistStreamingTest {
         assertEquals(0, playlists[0].channelCount)
         assertEquals(1, playlists[1].channelCount)
         assertTrue(repo.playlistsWithOwnGuide(playlists).isEmpty())
+    }
+
+    private suspend fun call(repo: LiveTvRepository, name: String): Any? = suspendCoroutineUninterceptedOrReturn { continuation ->
+        LiveTvRepository::class.java.declaredMethods.single { (it.name == name || it.name.startsWith("$name-")) && it.parameterCount == 1 }
+            .apply { isAccessible = true }.invoke(repo, continuation)
+    }
+
+    @Test fun `channels share one copy of repeated group catch-up language and tvg-name text`() = runBlocking {
+        fun list(tag: String) = buildString {
+            appendLine("#EXTM3U")
+            repeat(4) { n ->
+                appendLine("#EXTINF:-1 tvg-id=\"$tag$n\" tvg-name=\"$tag $n\" tvg-language=\"English\" catchup=\"xc\" catchup-days=\"7\" group-title=\"Sports\",$tag $n")
+                appendLine("http://fixture.test/live/$tag$n.ts")
+            }
+        }
+        playlists = listOf(source(list("A")), source(list("B")))
+        val repo = repository()
+        build(repo)
+        for (rows in listOf(repo.channels.value, repository().also { call(repo, "saveChannels"); call(it, "loadSavedChannels") }.channels.value)) {
+            assertEquals(8, rows.size)
+            val a = rows.filter { it.sourceId == playlists[0].id }
+            // Same text as before, held once: no behavior change, only fewer copies.
+            assertEquals("${playlists[0].id}::Sports", a[0].groupId)
+            assertEquals("Sports", a[0].group)
+            assertEquals("A 0", a[0].tvgName)
+            a.forEach { c ->
+                assertSame(a[0].groupId, c.groupId)
+                assertSame(rows[0].group, c.group)
+                assertSame(c.name, c.tvgName)
+                assertSame(a[0].catchup, c.catchup)
+                assertSame(a[0].guideLanguage, c.guideLanguage)
+            }
+            assertEquals("xc", a[0].catchup?.type)
+            assertEquals(7, a[0].catchup?.days)
+            assertEquals("English", a[0].guideLanguage)
+        }
     }
 }
