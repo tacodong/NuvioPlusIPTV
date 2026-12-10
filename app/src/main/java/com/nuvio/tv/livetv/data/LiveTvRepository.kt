@@ -1107,8 +1107,9 @@ class LiveTvRepository @Inject constructor(
                 fun opt(): String? = if (input.readBoolean()) input.readUTF() else null
                 val count = input.readInt()
                 val list = ArrayList<LiveChannel>(count)
-                // Catch-up details and guide languages: one copy each, not one per channel.
-                val pool = ChannelValuePool()
+                // Group text is already shared by the saved table. Share catch-up details and guide languages too.
+                val pool = ProgrammeIdentityPool(maxEntries = 16_384, maxLength = 256)
+                val catchups = HashMap<CatchupInfo, CatchupInfo>()
                 // Channels from a playlist that's turned off (a list saved while one was being
                 // switched off): left out, and the saved copy is put right.
                 val liveIds = livePlaylists.mapTo(HashSet()) { it.id }
@@ -1119,7 +1120,7 @@ class LiveTvRepository @Inject constructor(
                     val sourceName = shared()
                     val name = input.readUTF()
                     val tvgId = opt()
-                    val tvgName = ChannelValuePool.tvgName(opt(), name)
+                    val tvgName = opt()?.let { if (it == name) name else it }
                     val logo = opt()
                     val groupId = shared()
                     val group = shared()
@@ -1129,7 +1130,10 @@ class LiveTvRepository @Inject constructor(
                     val headerCount = input.readInt()
                     val headers: Map<String, String> = if (headerCount == 0) emptyMap()
                     else HashMap<String, String>(headerCount * 2).apply { repeat(headerCount) { put(shared(), input.readUTF()) } }
-                    val catchup = if (input.readBoolean()) pool.catchup(CatchupInfo(shared(), opt(), input.readInt(), input.readDouble())) else null
+                    val catchup = if (input.readBoolean()) {
+                        val info = CatchupInfo(shared(), opt(), input.readInt(), input.readDouble())
+                        catchups.getOrPut(info) { info }
+                    } else null
                     val drm = if (input.readBoolean()) {
                         val scheme = shared()
                         val license = input.readUTF()
@@ -1138,7 +1142,7 @@ class LiveTvRepository @Inject constructor(
                     } else null
                     val tvgShift = input.readInt()
                     val stalkerRef = if (storedVersion >= 9) opt()?.let(com.nuvio.stalker.StalkerStreamRef::decode) else null
-                    val guideLanguage = if (storedVersion >= 10) pool.stringOrNull(opt()) else null
+                    val guideLanguage = if (storedVersion >= 10) pool.share(opt()) else null
                     if (sourceId !in liveIds) strayFound = true
                     else list += LiveChannel(key, sourceId, sourceName, name, tvgId, tvgName, logo, groupId, group,
                         number, url, headers, catchup, drm, tvgShift, autoNumber, stalkerRef, guideLanguage = guideLanguage)
@@ -2677,8 +2681,9 @@ class LiveTvRepository @Inject constructor(
         val multi = playlists.size > 1
         val out = ArrayList<LiveChannel>()
         val usedKeys = HashSet<String>()
-        // Group names and ids, catch-up details and guide languages: one copy each, not one per channel.
-        val pool = ChannelValuePool()
+        // Share repeated group names and ids, catch-up details and guide languages across channels.
+        val pool = ProgrammeIdentityPool(maxEntries = 16_384, maxLength = 256)
+        val catchups = HashMap<CatchupInfo, CatchupInfo>()
         // In playlist order, like [channelsFingerprint], so the saved list matches it next time.
         val segments = LinkedHashMap<String, String>()
         playlists.forEach { segments[it.id] = playlistSegment(it) }
@@ -2705,7 +2710,7 @@ class LiveTvRepository @Inject constructor(
                     counter = maxOf(counter, number) + 1
                     usedKeys += c.key
                     val groupId = if (multi) "${pl.id}::${c.group}" else c.group
-                    out += if (number == c.number && groupId == c.groupId) c else c.copy(number = number, groupId = pool.string(groupId))
+                    out += if (number == c.number && groupId == c.groupId) c else c.copy(number = number, groupId = pool.share(groupId) ?: groupId)
                 }
                 continue
             }
@@ -2739,9 +2744,11 @@ class LiveTvRepository @Inject constructor(
                                 }
                             }
                             val portalRef = if (pl.isStalker) decodeStalkerEntry(e.url) ?: return@read else null
-                            val groupTitle = pool.string(if (portalRef != null && e.group?.startsWith("stalker-group:") == true) {
+                            val rawGroupTitle = if (portalRef != null && e.group?.startsWith("stalker-group:") == true) {
                                 runCatching { String(android.util.Base64.decode(e.group.removePrefix("stalker-group:"), android.util.Base64.NO_WRAP), Charsets.UTF_8) }.getOrDefault("Uncategorized")
-                            } else e.group?.ifBlank { null } ?: "Uncategorized")
+                            } else e.group?.ifBlank { null } ?: "Uncategorized"
+                            val groupTitle = pool.share(rawGroupTitle) ?: rawGroupTitle
+                            val groupId = if (multi) "${pl.id}::$groupTitle" else groupTitle
                             val baseKey = if (portalRef != null) "${pl.id}|stalker|${portalRef.providerId.encodeURLParameter()}" else "${pl.id}|${e.tvgId ?: ""}|${e.name}"
                             var key = baseKey
                             var n = 2
@@ -2757,21 +2764,21 @@ class LiveTvRepository @Inject constructor(
                                 sourceName = pl.name,
                                 name = e.name,
                                 tvgId = portalRef?.providerId ?: e.tvgId,
-                                tvgName = if (portalRef != null) e.name else ChannelValuePool.tvgName(e.tvgName, e.name),
+                                tvgName = if (portalRef != null || e.tvgName == e.name) e.name else e.tvgName,
                                 logo = e.logo,
-                                groupId = if (multi) pool.string("${pl.id}::$groupTitle") else groupTitle,
+                                groupId = pool.share(groupId) ?: groupId,
                                 // Names stay exactly as the playlist has them (the playlist is shown, if you want
                                 // it, with "Group by playlist").
                                 group = groupTitle,
                                 number = number,
                                 url = if (portalRef != null) "stalker:${pl.id}:${portalRef.providerId}" else pl.m3uStreamLink(e.url),
                                 headers = headers,
-                                catchup = pool.catchup(e.catchup),
+                                catchup = e.catchup?.let { catchups.getOrPut(it) { it } },
                                 drm = e.drm,
                                 tvgShiftMinutes = e.tvgShiftMinutes,
                                 autoNumber = e.chno == null,
                                 stalkerRef = portalRef,
-                                guideLanguage = pool.stringOrNull(e.guideLanguage)
+                                guideLanguage = pool.share(e.guideLanguage)
                             )
                         } catch (failure: Throwable) {
                             // Conversion used to run after parsing, outside its recoverable failure

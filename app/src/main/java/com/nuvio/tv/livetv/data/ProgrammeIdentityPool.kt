@@ -1,13 +1,16 @@
 package com.nuvio.tv.livetv.data
 
-/** A small, read-local table: guide rows share provenance text without retaining it globally. */
-internal class ProgrammeIdentityPool {
+/** A bounded table for sharing repeated text during a single read. */
+internal class ProgrammeIdentityPool(
+    private val maxEntries: Int = 128,
+    private val maxLength: Int = 128
+) {
     private val values = HashMap<String, String>()
 
     fun share(value: String?): String? {
-        if (value == null || value.length > 128) return value
+        if (value == null || value.length > maxLength) return value
         values[value]?.let { return it }
-        if (values.size < 128) values[value] = value
+        if (values.size < maxEntries) values[value] = value
         return value
     }
 }

@@ -19,6 +19,21 @@ class ProgrammeIdentityPoolTest {
         assertNotSame(ProgrammeIdentityPool().share(first), ProgrammeIdentityPool().share(second))
     }
 
+    @Test fun `custom limits share longer strings and more entries than the guide defaults`() {
+        val pool = ProgrammeIdentityPool(maxEntries = 129, maxLength = 256)
+        repeat(128) { pool.share("identity-$it") }
+        val first = "x".repeat(256).toCharArray().concatToString()
+        val second = first.toCharArray().concatToString()
+        val tooLong = "$first!"
+        val overCapacity = "outside-the-bound"
+        assertSame(tooLong, pool.share(tooLong))
+        assertSame(first, pool.share(first))
+        assertSame(first, pool.share(second))
+        assertSame(overCapacity, pool.share(overCapacity))
+        val copy = overCapacity.toCharArray().concatToString()
+        assertSame(copy, pool.share(copy))
+    }
+
     @Test fun `unbounded source identities preserve their value without growing the table`() {
         val pool = ProgrammeIdentityPool()
         repeat(128) { pool.share("identity-$it") }
