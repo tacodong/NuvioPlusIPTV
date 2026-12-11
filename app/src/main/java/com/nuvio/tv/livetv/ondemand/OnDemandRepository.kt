@@ -911,6 +911,12 @@ class OnDemandRepository @Inject constructor(
         return cat != null && com.nuvio.tv.livetv.parental.ParentalControls.isAdult(cat)
     }
 
+    /** M3U-Editor publishes DVR series in its own category with provider-local episode numbers. */
+    suspend fun isDvrSeries(item: VodItem): Boolean = item.kind == VodKind.SERIES && withContext(Dispatchers.IO) {
+        runCatching { db.categoryNames(item.playlistId, item.kind)[item.categoryId] }
+            .getOrNull()?.trim()?.equals("DVR Recordings", ignoreCase = true) == true
+    }
+
     /** A title by its uid ("movie:<playlist>:<id>"). */
     suspend fun itemByUid(uid: String): VodItem? = withContext(Dispatchers.IO) {
         val parts = uid.split(':', limit = 3)

@@ -77,6 +77,15 @@ class OnDemandHomeViewModelTest {
         main.close()
     }
 
+    @Test fun `recorded series opens the provider episode list even with a metadata match`() = runBlocking {
+        val group = category(VodKind.SERIES, "dvr").copy(name = "DVR Recordings")
+        val recordedSeries = item(group, "mad-money").copy(name = "Mad Money", tmdbId = "6949")
+        val fixture = fixture(listOf(group))
+        coEvery { fixture.repository.isDvrSeries(recordedSeries) } returns true
+        val model = onMain { fixture.model() }
+        assertEquals(OnDemandTarget.Provider(recordedSeries), withContext(main) { model.targetFor(recordedSeries) })
+    }
+
     @Test fun `first rows publish before a blocked category and focus schedules later rows`() = runBlocking {
         val movies = (0..7).map { category(VodKind.MOVIE, "$it") }
         val series = category(VodKind.SERIES, "empty")
