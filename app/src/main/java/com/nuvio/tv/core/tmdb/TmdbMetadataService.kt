@@ -511,6 +511,7 @@ class TmdbMetadataService(
                     status = status,
                     countries = countries,
                     language = language,
+                    originCountry = details?.originCountry?.firstOrNull { it.isNotBlank() },
                     collectionId = collectionId,
                     collectionName = collectionName,
                     originalTitle = originalTitle,
@@ -622,10 +623,16 @@ class TmdbMetadataService(
     suspend fun fetchEpisodeEnrichment(
         tmdbId: String,
         seasonNumbers: List<Int>,
-        language: String = "en"
+        language: String = "en",
+        originalLanguagePreference: OriginalLanguagePreference? = null,
+        show: TmdbEnrichment? = null
     ): Map<Pair<Int, Int>, TmdbEpisodeEnrichment> = withContext(ioDispatcher) {
         val normalizedLanguage = normalizeTmdbLanguage(language)
-        val cacheKey = "$tmdbId:${seasonNumbers.sorted().joinToString(",")}:$normalizedLanguage"
+        val originalLocale = originalEpisodeLocale(
+            originalLanguagePreference, show?.language, show?.originCountry, normalizedLanguage
+        )
+        val cacheKey = "$tmdbId:${seasonNumbers.sorted().joinToString(",")}:$normalizedLanguage" +
+            (originalLocale?.let { ":original=$it" } ?: "")
         episodeCache[cacheKey]?.let { return@withContext it }
         episodeInFlight[cacheKey]?.let { return@withContext it.await() }
 
@@ -649,9 +656,20 @@ class TmdbMetadataService(
                                 )
                                 val body = response.body()
                                 val seasonPoster = body?.posterPath?.takeIf { it.isNotBlank() }?.let { "https://image.tmdb.org/t/p/w500$it" }
+                                val originalEpisodes = if (originalLocale != null && !body?.episodes.isNullOrEmpty()) {
+                                    try {
+                                        tmdbApi.getTvSeasonDetails(numericId, season, TMDB_API_KEY, originalLocale)
+                                            .body()?.episodes.orEmpty().associateBy { it.episodeNumber }
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        Log.w(TAG, "Failed to fetch original-language TMDB season $season: ${e.message}")
+                                        emptyMap()
+                                    }
+                                } else emptyMap()
                                 body?.episodes.orEmpty().mapNotNull { episode ->
                                     val episodeNumber = episode.episodeNumber ?: return@mapNotNull null
-                                    (season to episodeNumber) to episode.toEnrichment(seasonPoster)
+                                    (season to episodeNumber) to episode.toEnrichment(seasonPoster, originalEpisodes[episodeNumber])
                                 }.toMap()
                             } catch (e: CancellationException) {
                                 throw e
@@ -1697,7 +1715,8 @@ data class TmdbEnrichment(
     val collectionName: String?,
     val originalTitle: String? = null,
     val alternativeTitles: List<String> = emptyList(),
-    val trailers: List<MetaTrailer> = emptyList()
+    val trailers: List<MetaTrailer> = emptyList(),
+    val originCountry: String? = null
 )
 
 data class TmdbEpisodeEnrichment(
@@ -1761,9 +1780,9 @@ data class TmdbEntityRailPageResult(
     val hasMore: Boolean
 )
 
-private fun TmdbEpisode.toEnrichment(seasonPoster: String?): TmdbEpisodeEnrichment {
-    val title = name?.takeIf { it.isNotBlank() }
-    val overview = overview?.takeIf { it.isNotBlank() }
+private fun TmdbEpisode.toEnrichment(seasonPoster: String?, original: TmdbEpisode?): TmdbEpisodeEnrichment {
+    val title = original?.name?.takeIf { it.isNotBlank() } ?: name?.takeIf { it.isNotBlank() }
+    val overview = original?.overview?.takeIf { it.isNotBlank() } ?: overview?.takeIf { it.isNotBlank() }
     val thumbnail = stillPath?.takeIf { it.isNotBlank() }?.let { "https://image.tmdb.org/t/p/w500$it" }
     val airDate = airDate?.takeIf { it.isNotBlank() }
     return TmdbEpisodeEnrichment(

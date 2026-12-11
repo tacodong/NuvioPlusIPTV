@@ -731,7 +731,7 @@ internal class PostPlayRecommendationController(
                         tmdbId = tmdbId,
                         contentType = candidateContentType,
                         language = settings.language,
-                        originalLanguagePreference = settings.originalLanguagePreference
+                        originalLanguagePreference = settings.originalLanguagePreferenceFor(tmdbId, candidateContentType)
                     )
                 }
             } catch (cancelled: CancellationException) {

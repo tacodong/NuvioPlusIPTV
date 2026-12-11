@@ -123,6 +123,8 @@ fun HeroContentSection(
     onRateClick: () -> Unit = {},
     trailerAvailable: Boolean = false,
     onTrailerClick: () -> Unit = {},
+    originalLanguageOptedOut: Boolean? = null,
+    onToggleOriginalLanguage: () -> Unit = {},
     showRandomEpisodeButton: Boolean = false,
     episodeShuffle: com.nuvio.tv.domain.model.EpisodeShuffleSettings = com.nuvio.tv.domain.model.EpisodeShuffleSettings(),
     shuffleActionPending: Boolean = false,
@@ -370,6 +372,19 @@ fun HeroContentSection(
                                 focusRequester = randomEpisodeFocusRequester,
                                 onFocused = onHeroActionFocused
                             )
+                        }
+                        if (originalLanguageOptedOut != null) {
+                            Button(
+                                onClick = onToggleOriginalLanguage,
+                                modifier = Modifier
+                                    .onFocusChanged { if (it.isFocused) onHeroActionFocused() }
+                                    .focusProperties { up = FocusRequester.Cancel }
+                            ) {
+                                Text(stringResource(
+                                    if (originalLanguageOptedOut) R.string.detail_show_in_original_language
+                                    else R.string.detail_show_in_display_language
+                                ))
+                            }
                         }
                     }
 

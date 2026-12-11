@@ -108,6 +108,10 @@ class ProfileSettingsPluginSyncTest {
         val tmdb = TmdbSettingsDataStore(harness.factory, profileManager)
         tmdb.setPreferOriginalLanguage(true)
         tmdb.setOriginalLanguageOnly(listOf(" ZH ", "ja", "zh", "zh-TW"))
+        tmdb.setOriginalLanguageOptOut("tv:118759", true)
+        tmdb.setOriginalLanguageOptOut("movie:10997", true)
+        tmdb.setOriginalLanguageOptOut("tv:118760", true)
+        tmdb.setOriginalLanguageOptOut("tv:118760", false)
         harness.service.pushCurrentProfileToRemote().getOrThrow()
         val store = harness.store(1, TmdbSettingsDataStore.FEATURE)
         store.edit { it.clear() }
@@ -117,6 +121,9 @@ class ProfileSettingsPluginSyncTest {
         val restored = store.data.first()
         assertEquals(true, restored[booleanPreferencesKey("tmdb_prefer_original_language")])
         assertEquals(setOf("ja", "zh"), restored[stringSetPreferencesKey("tmdb_original_language_only")])
+        val expectedOptOut = setOf("tv:118759", "movie:10997")
+        assertEquals(expectedOptOut, restored[stringSetPreferencesKey("tmdb_original_language_opt_out")])
+        assertEquals(expectedOptOut, tmdb.settings.first { it.originalLanguageOptOut == expectedOptOut }.originalLanguageOptOut)
     }
 
     @Test

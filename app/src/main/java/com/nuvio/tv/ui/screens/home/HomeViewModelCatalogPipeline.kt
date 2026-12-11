@@ -146,7 +146,8 @@ internal fun HomeViewModel.observeTmdbSettingsPipeline() {
         tmdbSettingsDataStore.settings
             .collectLatest { settings ->
                 val metadataLanguageChanged = currentTmdbSettings.language != settings.language ||
-                    currentTmdbSettings.originalLanguagePreference != settings.originalLanguagePreference
+                    currentTmdbSettings.originalLanguagePreference != settings.originalLanguagePreference ||
+                    currentTmdbSettings.originalLanguageOptOut != settings.originalLanguageOptOut
                 currentTmdbSettings = settings
                 val tmdbEnabledForLayout = settings.enabled &&
                     (_uiState.value.homeLayout != HomeLayout.MODERN || settings.modernHomeEnabled)
@@ -159,6 +160,10 @@ internal fun HomeViewModel.observeTmdbSettingsPipeline() {
                     _enrichedPreviews.value = emptyMap()
                     _lastEnrichedPreview.value = null
                     clearEnrichmentFailures()
+                    cwEnrichedNextUpOverlay.clear()
+                    cwDiskSeededNextUpOverlayIds.clear()
+                    cwEnrichedInProgressOverlay.clear()
+                    cwPipelineRefreshTrigger.value++
                 }
                 scheduleUpdateCatalogRows()
             }

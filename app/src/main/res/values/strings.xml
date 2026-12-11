@@ -1606,6 +1606,9 @@
     <string name="tmdb_language_title">Language</string>
     <string name="tmdb_prefer_original_language_title">Prefer original-language titles and synopses</string>
     <string name="tmdb_prefer_original_language_subtitle">Use the original language when available, and prefer matching logos for changed titles</string>
+    <string name="tmdb_original_language_opt_out_title">Original-language overrides</string>
+    <string name="detail_show_in_display_language">Show in display language</string>
+    <string name="detail_show_in_original_language">Show in original language</string>
     <string name="tmdb_original_language_only_title">Original languages</string>
     <string name="tmdb_original_language_only_subtitle">Select which original languages to prefer. Leave empty to include all languages.</string>
     <string name="tmdb_original_language_all">All languages</string>

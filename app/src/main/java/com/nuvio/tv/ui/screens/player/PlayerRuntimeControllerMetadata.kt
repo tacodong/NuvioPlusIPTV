@@ -122,12 +122,13 @@ private suspend fun PlayerRuntimeController.enrichDescriptionFromTmdb(id: String
         "series", "tv" -> ContentType.SERIES
         else -> ContentType.MOVIE
     }
+    val preference = settings.originalLanguagePreferenceFor(tmdbId, contentType)
     val enrichment = runCatching {
         tmdbMetadataService.fetchEnrichment(
             tmdbId = tmdbId,
             contentType = contentType,
             language = settings.language,
-            originalLanguagePreference = settings.originalLanguagePreference
+            originalLanguagePreference = preference
         )
     }.getOrNull() ?: return
 
@@ -141,7 +142,9 @@ private suspend fun PlayerRuntimeController.enrichDescriptionFromTmdb(id: String
             tmdbMetadataService.fetchEpisodeEnrichment(
                 tmdbId = tmdbId,
                 seasonNumbers = listOf(season),
-                language = settings.language
+                language = settings.language,
+                originalLanguagePreference = preference,
+                show = enrichment
             )[season to episode]
         }.getOrNull()
     } else null

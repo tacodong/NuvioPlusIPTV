@@ -32,6 +32,7 @@ import com.nuvio.tv.domain.model.nextCatalogSkip
 import com.nuvio.tv.domain.model.skipStep
 import com.nuvio.tv.domain.model.supportsExtra
 import com.nuvio.tv.domain.model.isSeriesLikeType
+import com.nuvio.tv.domain.model.tmdbOriginalLanguageKey
 import com.nuvio.tv.domain.repository.AddonRepository
 import com.nuvio.tv.domain.repository.WatchProgressRepository
 import com.nuvio.tv.ui.screens.home.GridItem
@@ -147,6 +148,7 @@ class FolderDetailViewModel @Inject constructor(
 
     private var movieWatchedJob: Job? = null
     private var enrichFocusJob: Job? = null
+    private val originalLanguageBases = java.util.concurrent.ConcurrentHashMap<String, Pair<String, MetaPreview>>()
     private val enrichedItemIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val backgroundMetaPrefetchedIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val _enrichingItemId = MutableStateFlow<String?>(null)
@@ -198,6 +200,31 @@ class FolderDetailViewModel @Inject constructor(
         posterOptions.bind(viewModelScope)
         loadFolder()
         observeWatchedStatusCombined()
+        viewModelScope.launch {
+            var previous = tmdbSettingsDataStore.settings.value.originalLanguageOptOut
+            tmdbSettingsDataStore.settings.map { it.originalLanguageOptOut }.distinctUntilChanged().collect { optedOut ->
+                val changed = (previous - optedOut) + (optedOut - previous)
+                previous = optedOut
+                if (changed.isEmpty()) return@collect
+                val affected = originalLanguageBases.values.filter { (key, _) -> key in changed }
+                if (affected.isEmpty()) return@collect
+                enrichFocusJob?.cancel()
+                adjacentItemPrefetchJob?.cancel()
+                pendingAdjacentPrefetchItemId = null
+                _enrichingItemId.value = null
+                for ((_, item) in affected) {
+                    enrichedItemIds.remove(item.id)
+                    prefetchedTmdbIds.remove(item.id)
+                    prefetchedExternalMetaIds.remove(item.id)
+                    _enrichedPreviews.update { it - item.id }
+                    _failedEnrichmentIds.update { it - item.id }
+                    updateItemInTabs(item.id) { current ->
+                        current.copy(name = item.name, description = item.description, logo = item.logo)
+                    }
+                }
+                rebuildFollowLayoutState()
+            }
+        }
         viewModelScope.launch {
             mdbListSettingsDataStore.settings.distinctUntilChanged().collect { currentMdbListSettings = it }
         }
@@ -1307,12 +1334,15 @@ class FolderDetailViewModel @Inject constructor(
             if (tmdbEnabled) {
                 val tmdbId = runCatching { tmdbService.ensureTmdbId(item.id, item.apiType) }.getOrNull()
                 if (tmdbId != null) {
+                    if (tmdbSettings.originalLanguagePreference != null) {
+                        originalLanguageBases.putIfAbsent(item.id, tmdbOriginalLanguageKey(tmdbId, item.type) to item)
+                    }
                     enrichment = runCatching {
                         tmdbMetadataService.fetchEnrichment(
                             tmdbId = tmdbId,
                             contentType = item.type,
                             language = tmdbSettings.language,
-                            originalLanguagePreference = tmdbSettings.originalLanguagePreference
+                            originalLanguagePreference = tmdbSettings.originalLanguagePreferenceFor(tmdbId, item.type)
                         )
                     }.getOrNull()
                 }
@@ -1630,12 +1660,15 @@ class FolderDetailViewModel @Inject constructor(
                 if (tmdbEnabled) {
                     val tmdbId = runCatching { tmdbService.ensureTmdbId(item.id, item.apiType) }.getOrNull()
                     if (tmdbId != null) {
+                        if (tmdbSettings.originalLanguagePreference != null) {
+                            originalLanguageBases.putIfAbsent(item.id, tmdbOriginalLanguageKey(tmdbId, item.type) to item)
+                        }
                         val enrichment = runCatching {
                             tmdbMetadataService.fetchEnrichment(
                                 tmdbId = tmdbId,
                                 contentType = item.type,
                                 language = tmdbSettings.language,
-                                originalLanguagePreference = tmdbSettings.originalLanguagePreference
+                                originalLanguagePreference = tmdbSettings.originalLanguagePreferenceFor(tmdbId, item.type)
                             )
                         }.getOrNull()
                         if (enrichment != null) {

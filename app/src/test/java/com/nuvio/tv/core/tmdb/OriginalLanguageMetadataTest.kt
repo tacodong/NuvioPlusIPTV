@@ -6,8 +6,10 @@ import com.nuvio.tv.data.remote.api.TmdbImage
 import com.nuvio.tv.data.remote.api.TmdbTranslation
 import com.nuvio.tv.data.remote.api.TmdbTranslationData
 import com.nuvio.tv.data.remote.api.TmdbTranslationsResponse
+import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.model.OriginalLanguagePreference
 import com.nuvio.tv.domain.model.TmdbSettings
+import com.nuvio.tv.domain.model.tmdbOriginalLanguageKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -27,6 +29,36 @@ class OriginalLanguageMetadataTest {
         originalTitle = "霸王别姬",
         translations = TmdbTranslationsResponse(listOf(traditional, simplified))
     )
+
+    @Test
+    fun `episode locale follows Chinese script preference and TV origin country`() {
+        val preference = OriginalLanguagePreference()
+        assertEquals("zh-HK", originalEpisodeLocale(preference, "cn", "CN", "en-US"))
+        assertEquals("zh-TW", originalEpisodeLocale(preference, "cn", null, "zh-TW"))
+        assertEquals("zh-CN", originalEpisodeLocale(preference, "cn", null, "zh-SG"))
+        assertEquals("zh-HK", originalEpisodeLocale(preference, "zh", null, "zh-HK"))
+        assertEquals("ko-KR", originalEpisodeLocale(preference, "ko", "KR", "en"))
+        assertEquals("ko", originalEpisodeLocale(preference, "ko", null, "en"))
+        assertEquals(null, originalEpisodeLocale(preference, "ko", "KR", "ko-KR"))
+        assertEquals(null, originalEpisodeLocale(OriginalLanguagePreference(listOf("ja")), "ko", "KR", "en"))
+        assertEquals(null, originalEpisodeLocale(null, "ko", "KR", "en"))
+    }
+
+    @Test
+    fun `original language override uses a typed TMDB key`() {
+        val settings = TmdbSettings(
+            enabled = true,
+            preferOriginalLanguage = true,
+            originalLanguageOnly = listOf("ko"),
+            originalLanguageOptOut = setOf("tv:118759")
+        )
+        assertEquals("tv:118759", tmdbOriginalLanguageKey("118759", ContentType.SERIES))
+        assertEquals("tv:118759", tmdbOriginalLanguageKey("118759", ContentType.TV))
+        assertEquals("movie:118759", tmdbOriginalLanguageKey("118759", ContentType.MOVIE))
+        assertEquals(null, settings.originalLanguagePreferenceFor("118759", ContentType.SERIES))
+        assertEquals(settings.originalLanguagePreference, settings.originalLanguagePreferenceFor("118759", ContentType.MOVIE))
+        assertEquals(settings.originalLanguagePreference, settings.originalLanguagePreferenceFor("118760", ContentType.SERIES))
+    }
 
     @Test
     fun `Farewell My Concubine uses the locale's Chinese variant`() {
