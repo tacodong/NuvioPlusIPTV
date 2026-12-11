@@ -3,12 +3,14 @@ package com.nuvio.tv.core.sync
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.nuvio.tv.TestPreferencesStore
 import com.nuvio.tv.core.auth.AuthManager
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.data.local.AmbientModeDataStore
 import com.nuvio.tv.data.local.PluginDataStore
 import com.nuvio.tv.data.local.ProfileDataStoreFactory
+import com.nuvio.tv.data.local.TmdbSettingsDataStore
 import com.nuvio.tv.domain.model.AmbientModeSettings
 import com.nuvio.tv.domain.model.UserProfile
 import com.squareup.moshi.Moshi
@@ -96,6 +98,25 @@ class ProfileSettingsPluginSyncTest {
         val restored = ambient.settings.first()
         assertEquals(1, restored.timeoutMinutes)
         assertFalse(restored.enabled)
+    }
+
+    @Test
+    fun `TMDB original-language preferences upload and restore with profile settings`() = runTest(dispatcher) {
+        val harness = harness()
+        val profileManager = mockk<ProfileManager>()
+        every { profileManager.activeProfileId } returns harness.activeProfileId
+        val tmdb = TmdbSettingsDataStore(harness.factory, profileManager)
+        tmdb.setPreferOriginalLanguage(true)
+        tmdb.setOriginalLanguageOnly(listOf(" ZH ", "ja", "zh", "zh-TW"))
+        harness.service.pushCurrentProfileToRemote().getOrThrow()
+        val store = harness.store(1, TmdbSettingsDataStore.FEATURE)
+        store.edit { it.clear() }
+
+        assertTrue(harness.service.pullCurrentProfileFromRemote().getOrThrow())
+
+        val restored = store.data.first()
+        assertEquals(true, restored[booleanPreferencesKey("tmdb_prefer_original_language")])
+        assertEquals(setOf("ja", "zh"), restored[stringSetPreferencesKey("tmdb_original_language_only")])
     }
 
     @Test

@@ -21,6 +21,7 @@ import com.nuvio.tv.domain.model.MetaCastMember
 import com.nuvio.tv.domain.model.MetaCompany
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.model.MetaTrailer
+import com.nuvio.tv.domain.model.OriginalLanguagePreference
 import com.nuvio.tv.domain.model.PersonDetail
 import com.nuvio.tv.domain.model.PosterShape
 import java.time.LocalDate
@@ -75,11 +76,13 @@ class TmdbMetadataService(
     suspend fun fetchEnrichment(
         tmdbId: String,
         contentType: ContentType,
-        language: String = "en"
+        language: String = "en",
+        originalLanguagePreference: OriginalLanguagePreference? = null
     ): TmdbEnrichment? =
         withContext(ioDispatcher) {
             val normalizedLanguage = normalizeTmdbLanguage(language)
-            val cacheKey = "$tmdbId:${contentType.name}:$normalizedLanguage"
+            val cacheKey = "$tmdbId:${contentType.name}:$normalizedLanguage" +
+                originalLanguagePreference.enrichmentCacheSuffix()
             enrichmentCache[cacheKey]?.let { return@withContext it }
             enrichmentInFlight[cacheKey]?.let { return@withContext it.await() }
 
@@ -101,12 +104,13 @@ class TmdbMetadataService(
                     append(",en,null")
                 }
 
-                // Fetch details, credits, images, alt titles, and trailers in parallel
+                val appendToResponse = if (originalLanguagePreference != null) "translations" else null
+                // Only opted-in artwork requests need to wait for the title's original language.
                 val (details, credits, images, ageRating, altTitles, trailers) = coroutineScope {
                     val detailsDeferred = async {
                         when (tmdbType) {
-                            "tv" -> tmdbApi.getTvDetails(numericId, TMDB_API_KEY, normalizedLanguage)
-                            else -> tmdbApi.getMovieDetails(numericId, TMDB_API_KEY, normalizedLanguage)
+                            "tv" -> tmdbApi.getTvDetails(numericId, TMDB_API_KEY, normalizedLanguage, appendToResponse)
+                            else -> tmdbApi.getMovieDetails(numericId, TMDB_API_KEY, normalizedLanguage, appendToResponse)
                         }.body()
                     }
                     val creditsDeferred = async {
@@ -119,9 +123,15 @@ class TmdbMetadataService(
                         }
                     }
                     val imagesDeferred = async {
+                        val original = if (originalLanguagePreference != null) {
+                            detailsDeferred.await()?.originalLanguage?.takeIf { it.isNotBlank() }
+                        } else null
+                        val imageLanguages = original?.let {
+                            (originalLogoLanguages(it) + includeImageLanguage.split(',')).distinct().joinToString(",")
+                        } ?: includeImageLanguage
                         when (tmdbType) {
-                            "tv" -> tmdbApi.getTvImages(numericId, TMDB_API_KEY, includeImageLanguage)
-                            else -> tmdbApi.getMovieImages(numericId, TMDB_API_KEY, includeImageLanguage)
+                            "tv" -> tmdbApi.getTvImages(numericId, TMDB_API_KEY, imageLanguages)
+                            else -> tmdbApi.getMovieImages(numericId, TMDB_API_KEY, imageLanguages)
                         }.body()
                     }
                     val ageRatingDeferred = async {
@@ -304,8 +314,20 @@ class TmdbMetadataService(
                 val collectionId = details?.belongsToCollection?.id
                 val collectionName = details?.belongsToCollection?.name
 
-                val logoPath = images?.logos?.let {
-                    selectBestLocalizedImagePath(it, normalizedLanguage)
+                val originalText = details?.let {
+                    originalLanguageText(it, tmdbType == "movie", normalizedLanguage, originalLanguagePreference)
+                }
+                val preferOriginalLogo = originalText?.title != null && originalText.title != (localizedTitle ?: rawLocalizedTitle)
+                val logoPath = images?.logos?.let { logos ->
+                    val originalLogo = if (preferOriginalLogo && language != null) {
+                        pickOriginalLogo(logos, language, normalizedLanguage)
+                    } else null
+                    // Keep the existing logo choice when the appended languages don't supply a replacement.
+                    val localizedLogos = if (originalLanguagePreference != null && language != null) {
+                        val appendedLanguages = originalLogoLanguages(language) - includeImageLanguage.split(',').toSet()
+                        logos.filterNot { it.iso6391 in appendedLanguages }
+                    } else logos
+                    originalLogo ?: selectBestLocalizedImagePath(localizedLogos, normalizedLanguage)
                 }
 
                 val logo = buildImageUrl(logoPath, size = "w500")
@@ -469,8 +491,8 @@ class TmdbMetadataService(
                 }
 
                 val enrichment = TmdbEnrichment(
-                    localizedTitle = localizedTitle,
-                    description = description,
+                    localizedTitle = originalText?.title ?: localizedTitle,
+                    description = originalText?.overview ?: description,
                     genres = genres,
                     backdrop = backdrop,
                     logo = logo,

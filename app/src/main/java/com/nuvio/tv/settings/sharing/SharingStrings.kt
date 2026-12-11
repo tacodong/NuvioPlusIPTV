@@ -566,6 +566,8 @@ internal object SharingStrings {
         "profile:tmdb_settings/tmdb_enabled" to R.string.sharing_f_profile_tmdb_settings_tmdb_enabled,
         "profile:tmdb_settings/tmdb_enrich_continue_watching" to R.string.sharing_f_profile_tmdb_settings_tmdb_enrich_continue_watching,
         "profile:tmdb_settings/tmdb_language" to R.string.sharing_f_profile_tmdb_settings_tmdb_language,
+        "profile:tmdb_settings/tmdb_prefer_original_language" to R.string.tmdb_prefer_original_language_title,
+        "profile:tmdb_settings/tmdb_original_language_only" to R.string.tmdb_original_language_only_title,
         "profile:tmdb_settings/tmdb_modern_home_enabled" to R.string.sharing_f_profile_tmdb_settings_tmdb_modern_home_enabled,
         "profile:tmdb_settings/tmdb_use_artwork" to R.string.sharing_f_profile_tmdb_settings_tmdb_use_artwork,
         "profile:tmdb_settings/tmdb_use_basic_info" to R.string.sharing_f_profile_tmdb_settings_tmdb_use_basic_info,

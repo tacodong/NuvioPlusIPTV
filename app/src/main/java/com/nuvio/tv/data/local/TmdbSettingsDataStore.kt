@@ -3,8 +3,10 @@ package com.nuvio.tv.data.local
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.domain.model.TmdbSettings
+import com.nuvio.tv.domain.model.normalizeOriginalLanguageOnly
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,7 +26,7 @@ class TmdbSettingsDataStore @Inject constructor(
     private val profileManager: ProfileManager
 ) {
     companion object {
-        private const val FEATURE = "tmdb_settings"
+        internal const val FEATURE = "tmdb_settings"
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -35,6 +37,8 @@ class TmdbSettingsDataStore @Inject constructor(
     private val enabledKey = booleanPreferencesKey("tmdb_enabled")
     private val modernHomeEnabledKey = booleanPreferencesKey("tmdb_modern_home_enabled")
     private val enrichContinueWatchingKey = booleanPreferencesKey("tmdb_enrich_continue_watching")
+    private val preferOriginalLanguageKey = booleanPreferencesKey("tmdb_prefer_original_language")
+    private val originalLanguageOnlyKey = stringSetPreferencesKey("tmdb_original_language_only")
     private val languageKey = stringPreferencesKey("tmdb_language")
     private val useArtworkKey = booleanPreferencesKey("tmdb_use_artwork")
     private val useBasicInfoKey = booleanPreferencesKey("tmdb_use_basic_info")
@@ -55,6 +59,8 @@ class TmdbSettingsDataStore @Inject constructor(
                 modernHomeEnabled = prefs[modernHomeEnabledKey] ?: false,
                 enrichContinueWatching = prefs[enrichContinueWatchingKey] ?: true,
                 language = prefs[languageKey] ?: "en",
+                preferOriginalLanguage = prefs[preferOriginalLanguageKey] ?: false,
+                originalLanguageOnly = normalizeOriginalLanguageOnly(prefs[originalLanguageOnlyKey].orEmpty()),
                 useArtwork = prefs[useArtworkKey] ?: true,
                 useBasicInfo = prefs[useBasicInfoKey] ?: true,
                 useDetails = prefs[useDetailsKey] ?: true,
@@ -84,6 +90,14 @@ class TmdbSettingsDataStore @Inject constructor(
 
     suspend fun setLanguage(language: String) {
         store().edit { it[languageKey] = language.ifBlank { "en" } }
+    }
+
+    suspend fun setPreferOriginalLanguage(enabled: Boolean) {
+        store().edit { it[preferOriginalLanguageKey] = enabled }
+    }
+
+    suspend fun setOriginalLanguageOnly(languages: List<String>) {
+        store().edit { it[originalLanguageOnlyKey] = normalizeOriginalLanguageOnly(languages).toSet() }
     }
 
     suspend fun setUseArtwork(enabled: Boolean) {
