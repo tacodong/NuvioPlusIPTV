@@ -3164,9 +3164,10 @@ private suspend fun HomeViewModel.resolveContinueWatchingTmdbData(
     episode: Int,
     debug: CwDebugSession? = null
 ): NextUpTmdbData? {
-    if (!currentTmdbSettings.enabled) return null
+    val settings = currentTmdbSettings
+    if (!settings.enabled) return null
     val tmdbId = resolveTmdbIdForNextUp(progress, meta, debug) ?: return null
-    val language = currentTmdbSettings.language
+    val language = settings.language
 
     if (!isSeriesTypeCW(progress.contentType)) {
         val startedAtMs = SystemClock.elapsedRealtime()
@@ -3177,7 +3178,8 @@ private suspend fun HomeViewModel.resolveContinueWatchingTmdbData(
                     tmdbMetadataService.fetchEnrichment(
                         tmdbId = tmdbId,
                         contentType = ContentType.MOVIE,
-                        language = language
+                        language = language,
+                        originalLanguagePreference = settings.originalLanguagePreference
                     )
                 }.getOrNull()
             }
@@ -3225,7 +3227,8 @@ private suspend fun HomeViewModel.resolveContinueWatchingTmdbData(
                 tmdbMetadataService.fetchEnrichment(
                     tmdbId = tmdbId,
                     contentType = ContentType.SERIES,
-                    language = language
+                    language = language,
+                    originalLanguagePreference = settings.originalLanguagePreference
                 )
             }.getOrNull()
         }

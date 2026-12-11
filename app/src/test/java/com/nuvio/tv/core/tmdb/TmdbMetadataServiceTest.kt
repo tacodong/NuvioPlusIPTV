@@ -16,6 +16,7 @@ import com.nuvio.tv.data.remote.api.TmdbDetailsResponse
 import com.nuvio.tv.data.remote.api.TmdbDiscoverResponse
 import com.nuvio.tv.data.remote.api.TmdbDiscoverResult
 import com.nuvio.tv.data.remote.api.TmdbEpisode
+import com.nuvio.tv.data.remote.api.TmdbImage
 import com.nuvio.tv.data.remote.api.TmdbImagesResponse
 import com.nuvio.tv.data.remote.api.TmdbMovieReleaseDatesResponse
 import com.nuvio.tv.data.remote.api.TmdbNetwork
@@ -27,6 +28,8 @@ import com.nuvio.tv.data.remote.api.TmdbSeasonResponse
 import com.nuvio.tv.data.remote.api.TmdbTvContentRatingsResponse
 import com.nuvio.tv.data.remote.api.TmdbVideosResponse
 import com.nuvio.tv.domain.model.ContentType
+import com.nuvio.tv.domain.model.OriginalLanguagePreference
+import com.nuvio.tv.domain.model.TmdbSettings
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -49,6 +52,50 @@ import java.util.concurrent.atomic.AtomicInteger
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TmdbMetadataServiceTest {
+
+    @Test
+    fun `original language partitions the cache and keeps the localized logo as fallback`() = runTest {
+        val api = mockk<TmdbApi>()
+        val details = TmdbDetailsResponse(
+            id = 10997,
+            title = "Farewell My Concubine",
+            originalTitle = "霸王别姬",
+            originalLanguage = "zh",
+            overview = "Two Peking opera performers."
+        )
+        val englishLogo = TmdbImage(filePath = "/english.png", iso6391 = "en")
+        coEvery { api.getMovieDetails(10997, any(), "en-US", null) } returns Response.success(details)
+        coEvery { api.getMovieDetails(10997, any(), "en-US", "translations") } returns Response.success(details)
+        coEvery { api.getMovieImages(10997, any(), "en,en-US,en,null") } returns
+            Response.success(TmdbImagesResponse(logos = listOf(englishLogo)))
+        coEvery { api.getMovieImages(10997, any(), "zh,cn,en,en-US,null") } returnsMany listOf(
+            Response.success(TmdbImagesResponse(logos = listOf(englishLogo, TmdbImage("/chinese.png", "zh", "CN")))),
+            Response.success(TmdbImagesResponse(logos = listOf(englishLogo)))
+        )
+        coEvery { api.getMovieCredits(any(), any(), any()) } returns Response.success(TmdbCreditsResponse())
+        coEvery { api.getMovieReleaseDates(any(), any()) } returns Response.success(TmdbMovieReleaseDatesResponse())
+        coEvery { api.getMovieVideos(any(), any(), any()) } returns Response.success(TmdbVideosResponse(id = 10997))
+        val service = TmdbMetadataService(api)
+
+        suspend fun fetch(preference: OriginalLanguagePreference? = null) =
+            service.fetchEnrichment("10997", ContentType.MOVIE, "en_US", preference)
+
+        val off = fetch()
+        val on = fetch(OriginalLanguagePreference())
+        assertEquals(details.title, off?.localizedTitle)
+        assertEquals(details.originalTitle, on?.localizedTitle)
+        assertEquals(details.overview, on?.description)
+        assertEquals("https://image.tmdb.org/t/p/w500/chinese.png", on?.logo)
+        assertEquals(off, fetch(TmdbSettings(enabled = true, originalLanguageOnly = listOf("zh")).originalLanguagePreference))
+        val restricted = fetch(OriginalLanguagePreference(listOf("zh", "ja")))
+        assertEquals(details.originalTitle, restricted?.localizedTitle)
+        assertEquals(off?.logo, restricted?.logo)
+        assertEquals(restricted, fetch(OriginalLanguagePreference(listOf(" JA ", "zh", "ja"))))
+        coVerify(exactly = 1) { api.getMovieDetails(10997, any(), "en-US", null) }
+        coVerify(exactly = 2) { api.getMovieDetails(10997, any(), "en-US", "translations") }
+        coVerify(exactly = 1) { api.getMovieImages(10997, any(), "en,en-US,en,null") }
+        coVerify(exactly = 2) { api.getMovieImages(10997, any(), "zh,cn,en,en-US,null") }
+    }
 
     @Test
     fun `fetchEnrichment maps tmdb ids onto production and network companies`() = runTest {

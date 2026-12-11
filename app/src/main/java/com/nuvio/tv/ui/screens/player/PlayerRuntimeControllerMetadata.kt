@@ -126,7 +126,8 @@ private suspend fun PlayerRuntimeController.enrichDescriptionFromTmdb(id: String
         tmdbMetadataService.fetchEnrichment(
             tmdbId = tmdbId,
             contentType = contentType,
-            language = settings.language
+            language = settings.language,
+            originalLanguagePreference = settings.originalLanguagePreference
         )
     }.getOrNull() ?: return
 

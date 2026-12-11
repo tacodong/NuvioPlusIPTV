@@ -67,7 +67,8 @@ class MetaPreviewEnricher @Inject constructor(
             tmdbMetadataService.fetchEnrichment(
                 tmdbId = tmdbId,
                 contentType = item.type,
-                language = settings.language
+                language = settings.language,
+                originalLanguagePreference = settings.originalLanguagePreference
             )
         }
         val mdbDeferred = mdbSettings?.let {
