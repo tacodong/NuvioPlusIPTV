@@ -1150,6 +1150,8 @@ fun MetaDetailsScreen(
                         isTrailerPaused = false
                         viewModel.onEvent(MetaDetailsEvent.OnTrailerEnded)
                     },
+                    originalLanguageOptedOut = uiState.originalLanguageOptedOut,
+                    onToggleOriginalLanguage = { viewModel.onEvent(MetaDetailsEvent.OnToggleOriginalLanguage) },
                     onTrailerButtonClick = { viewModel.onEvent(MetaDetailsEvent.OnTrailerButtonClick) },
                     onSharedTrailerSelected = { viewModel.onEvent(MetaDetailsEvent.OnSharedTrailerSelected(it)) },
                     onDismissSharedTrailer = { viewModel.onEvent(MetaDetailsEvent.OnDismissSharedTrailer) },
@@ -1386,6 +1388,8 @@ private fun MetaDetailsContent(
     onTrailerControlKey: (keyCode: Int, action: Int, repeatCount: Int) -> Boolean,
     onTrailerProgressChanged: (Long, Long) -> Unit,
     onTrailerEnded: () -> Unit,
+    originalLanguageOptedOut: Boolean?,
+    onToggleOriginalLanguage: () -> Unit,
     onTrailerButtonClick: () -> Unit,
     onSharedTrailerSelected: (MetaTrailer) -> Unit,
     onDismissSharedTrailer: () -> Unit,
@@ -2710,6 +2714,8 @@ private fun MetaDetailsContent(
                         showFullReleaseDate = showFullReleaseDate,
                         trailerAvailable = trailerButtonEnabled && !trailerUrl.isNullOrBlank(),
                         onTrailerClick = onTrailerButtonClick,
+                        originalLanguageOptedOut = originalLanguageOptedOut,
+                        onToggleOriginalLanguage = onToggleOriginalLanguage,
                         showRandomEpisodeButton = showRandomEpisodeButton,
                         onRandomEpisodeClick = {
                             if (!episodeShuffle.enabled) {

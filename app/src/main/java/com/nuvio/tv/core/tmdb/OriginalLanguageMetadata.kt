@@ -32,6 +32,18 @@ private fun chineseRegions(original: String, locale: String): List<String> {
     return if (original == "cn") hongKongFirst else mainlandFirst
 }
 
+internal fun originalEpisodeLocale(
+    preference: OriginalLanguagePreference?,
+    originalLanguage: String?,
+    originCountry: String?,
+    displayLocale: String
+): String? {
+    val original = originalLanguage?.lowercase() ?: return null
+    if (!wantsOriginalSearchText(preference, original, displayLocale)) return null
+    if (original.isChinese()) return "zh-${chineseRegions(original, displayLocale).first()}"
+    return originCountry?.takeIf { it.isNotBlank() }?.let { "$original-${it.uppercase()}" } ?: original
+}
+
 internal data class OriginalLanguageText(val title: String?, val overview: String?)
 
 internal fun originalLanguageText(

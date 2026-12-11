@@ -732,7 +732,7 @@ internal fun HomeViewModel.onItemFocusPipeline(item: MetaPreview) {
                             tmdbId = tmdbId,
                             contentType = item.type,
                             language = currentTmdbSettings.language,
-                            originalLanguagePreference = currentTmdbSettings.originalLanguagePreference
+                            originalLanguagePreference = currentTmdbSettings.originalLanguagePreferenceFor(tmdbId, item.type)
                         )
                     }.getOrNull()
                 } else null
@@ -847,7 +847,7 @@ internal fun HomeViewModel.preloadAdjacentItemPipeline(item: MetaPreview) {
                             tmdbId = tmdbId,
                             contentType = item.type,
                             language = currentTmdbSettings.language,
-                            originalLanguagePreference = currentTmdbSettings.originalLanguagePreference
+                            originalLanguagePreference = currentTmdbSettings.originalLanguagePreferenceFor(tmdbId, item.type)
                         )
                     }.getOrNull()
                 } else null

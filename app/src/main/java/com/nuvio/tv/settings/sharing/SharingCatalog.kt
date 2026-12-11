@@ -505,6 +505,7 @@ internal object SharingCatalog {
         SharingField("profile:tmdb_settings","tmdb_enrich_continue_watching","TMDB in Continue Watching",SharingCategory.SERVICES,"Sources & integrations",true,false,null,emptyList(),false,"tmdb_settings","b",false),
         SharingField("profile:tmdb_settings","tmdb_language","TMDB language",SharingCategory.SERVICES,"Sources & integrations",true,false,null,emptyList(),false,"tmdb_settings","str",false),
         SharingField("profile:tmdb_settings","tmdb_prefer_original_language","Prefer original-language titles and synopses",SharingCategory.SERVICES,"Sources & integrations",true,false,null,emptyList(),false,"tmdb_settings","b",false),
+        SharingField("profile:tmdb_settings","tmdb_original_language_opt_out","Original-language overrides",SharingCategory.SERVICES,"Sources & integrations",true,false,null,emptyList(),false,"tmdb_settings","s",false),
         SharingField("profile:tmdb_settings","tmdb_original_language_only","Original languages",SharingCategory.SERVICES,"Sources & integrations",true,false,null,emptyList(),false,"tmdb_settings","s",false),
         SharingField("profile:tmdb_settings","tmdb_modern_home_enabled","TMDB on Modern Home",SharingCategory.SERVICES,"Sources & integrations",true,false,null,emptyList(),false,"tmdb_settings","b",false),
         SharingField("profile:tmdb_settings","tmdb_use_artwork","TMDB: artwork",SharingCategory.SERVICES,"Sources & integrations",true,false,null,emptyList(),false,"tmdb_settings","b",false),

@@ -39,6 +39,7 @@ class TmdbSettingsDataStore @Inject constructor(
     private val enrichContinueWatchingKey = booleanPreferencesKey("tmdb_enrich_continue_watching")
     private val preferOriginalLanguageKey = booleanPreferencesKey("tmdb_prefer_original_language")
     private val originalLanguageOnlyKey = stringSetPreferencesKey("tmdb_original_language_only")
+    private val originalLanguageOptOutKey = stringSetPreferencesKey("tmdb_original_language_opt_out")
     private val languageKey = stringPreferencesKey("tmdb_language")
     private val useArtworkKey = booleanPreferencesKey("tmdb_use_artwork")
     private val useBasicInfoKey = booleanPreferencesKey("tmdb_use_basic_info")
@@ -61,6 +62,7 @@ class TmdbSettingsDataStore @Inject constructor(
                 language = prefs[languageKey] ?: "en",
                 preferOriginalLanguage = prefs[preferOriginalLanguageKey] ?: false,
                 originalLanguageOnly = normalizeOriginalLanguageOnly(prefs[originalLanguageOnlyKey].orEmpty()),
+                originalLanguageOptOut = prefs[originalLanguageOptOutKey].orEmpty(),
                 useArtwork = prefs[useArtworkKey] ?: true,
                 useBasicInfo = prefs[useBasicInfoKey] ?: true,
                 useDetails = prefs[useDetailsKey] ?: true,
@@ -98,6 +100,13 @@ class TmdbSettingsDataStore @Inject constructor(
 
     suspend fun setOriginalLanguageOnly(languages: List<String>) {
         store().edit { it[originalLanguageOnlyKey] = normalizeOriginalLanguageOnly(languages).toSet() }
+    }
+
+    suspend fun setOriginalLanguageOptOut(key: String, optedOut: Boolean) {
+        store().edit { prefs ->
+            val keys = prefs[originalLanguageOptOutKey].orEmpty()
+            prefs[originalLanguageOptOutKey] = if (optedOut) keys + key else keys - key
+        }
     }
 
     suspend fun setUseArtwork(enabled: Boolean) {

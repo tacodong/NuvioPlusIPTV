@@ -32,6 +32,7 @@ import com.nuvio.tv.domain.model.OriginalLanguagePreference
 import com.nuvio.tv.domain.model.TmdbSettings
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +53,43 @@ import java.util.concurrent.atomic.AtomicInteger
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TmdbMetadataServiceTest {
+
+    @Test
+    fun `episode translations only replace nonblank text and partition the season cache`() = runTest {
+        val api = mockk<TmdbApi>()
+        val show = mockk<TmdbEnrichment>()
+        every { show.language } returns "ko"
+        every { show.originCountry } returns "KR"
+        val display = listOf(
+            TmdbEpisode(1, "Display title", "Display overview", "/still.jpg", "2024-01-01", 45),
+            TmdbEpisode(2, "Display title 2", "Display overview 2"),
+            TmdbEpisode(3, "Display title 3", "Display overview 3")
+        )
+        coEvery { api.getTvSeasonDetails(118759, 1, any(), "en-US") } returns
+            Response.success(TmdbSeasonResponse(episodes = display, posterPath = "/season.jpg"))
+        coEvery { api.getTvSeasonDetails(118759, 1, any(), "ko-KR") } returns
+            Response.success(TmdbSeasonResponse(episodes = listOf(
+                TmdbEpisode(1, "원제", " ", "/other.jpg", "2020-01-01", 60),
+                TmdbEpisode(2, " ", "원문")
+            ), posterPath = "/other-season.jpg"))
+        val service = TmdbMetadataService(api)
+        suspend fun fetch(preference: OriginalLanguagePreference? = null) =
+            service.fetchEpisodeEnrichment("118759", listOf(1), "en_US", preference, show)
+
+        val plain = service.fetchEpisodeEnrichment("118759", listOf(1), "en-US")
+        assertEquals(plain, fetch())
+        assertEquals(plain, fetch(OriginalLanguagePreference(listOf("ja"))))
+        coVerify(exactly = 1) { api.getTvSeasonDetails(118759, 1, any(), any()) }
+
+        val localized = fetch(OriginalLanguagePreference())
+        assertEquals(plain[1 to 1]?.copy(title = "원제"), localized[1 to 1])
+        assertEquals(plain[1 to 2]?.copy(overview = "원문"), localized[1 to 2])
+        assertEquals(plain[1 to 3], localized[1 to 3])
+        assertEquals(localized, fetch(OriginalLanguagePreference(listOf("ko"))))
+        assertEquals(plain, fetch())
+        coVerify(exactly = 2) { api.getTvSeasonDetails(118759, 1, any(), "en-US") }
+        coVerify(exactly = 1) { api.getTvSeasonDetails(118759, 1, any(), "ko-KR") }
+    }
 
     @Test
     fun `original language partitions the cache and keeps the localized logo as fallback`() = runTest {

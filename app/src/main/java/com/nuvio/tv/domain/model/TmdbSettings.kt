@@ -28,10 +28,19 @@ data class TmdbSettings(
     // Group: Collections
     val useCollections: Boolean = true,
     val preferOriginalLanguage: Boolean = false,
-    val originalLanguageOnly: List<String> = emptyList()
+    val originalLanguageOnly: List<String> = emptyList(),
+    val originalLanguageOptOut: Set<String> = emptySet()
 ) {
     val originalLanguagePreference: OriginalLanguagePreference?
         get() = if (enabled && preferOriginalLanguage) OriginalLanguagePreference(originalLanguageOnly) else null
+
+    fun originalLanguagePreferenceFor(tmdbId: String, type: ContentType): OriginalLanguagePreference? =
+        originalLanguagePreference?.takeUnless { tmdbOriginalLanguageKey(tmdbId, type) in originalLanguageOptOut }
+}
+
+fun tmdbOriginalLanguageKey(tmdbId: String, type: ContentType): String {
+    val tmdbType = if (type == ContentType.SERIES || type == ContentType.TV) "tv" else "movie"
+    return "$tmdbType:$tmdbId"
 }
 
 class OriginalLanguagePreference(languages: List<String> = emptyList()) {
