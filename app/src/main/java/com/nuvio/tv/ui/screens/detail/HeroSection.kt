@@ -84,6 +84,7 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GetApp
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Shuffle
@@ -345,6 +346,23 @@ fun HeroContentSection(
                             )
                         }
 
+                        // Highlighted while the title shows in its original language.
+                        if (originalLanguageOptedOut != null) {
+                            ActionIconButton(
+                                icon = Icons.Default.Language,
+                                contentDescription = stringResource(
+                                    if (originalLanguageOptedOut) R.string.detail_show_in_original_language
+                                    else R.string.detail_show_in_display_language
+                                ),
+                                onClick = onToggleOriginalLanguage,
+                                selected = !originalLanguageOptedOut,
+                                toggleable = true,
+                                selectedContainerColor = Color.White,
+                                selectedContentColor = Color.Black,
+                                onFocused = onHeroActionFocused
+                            )
+                        }
+
                         if (ratingState.isAvailable) {
                             RatingActionButton(
                                 rating = ratingState.rating,
@@ -372,19 +390,6 @@ fun HeroContentSection(
                                 focusRequester = randomEpisodeFocusRequester,
                                 onFocused = onHeroActionFocused
                             )
-                        }
-                        if (originalLanguageOptedOut != null) {
-                            Button(
-                                onClick = onToggleOriginalLanguage,
-                                modifier = Modifier
-                                    .onFocusChanged { if (it.isFocused) onHeroActionFocused() }
-                                    .focusProperties { up = FocusRequester.Cancel }
-                            ) {
-                                Text(stringResource(
-                                    if (originalLanguageOptedOut) R.string.detail_show_in_original_language
-                                    else R.string.detail_show_in_display_language
-                                ))
-                            }
                         }
                     }
 
