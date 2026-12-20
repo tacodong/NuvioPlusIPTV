@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_search_language_auto">ऑटो</string>
+    <string name="voice_search_language_device">डिवाइस की भाषा</string>
+    <string name="voice_search_languages_title">वॉइस सर्च की भाषाएँ</string>
+    <string name="voice_search_languages_subtitle">वे भाषाएँ चुनें जिनमें आप खोजते हैं। उनके बीच बदलने के लिए माइक के पास वाला बटन दबाएँ, या यह सूची बदलने के लिए उसे दबाकर रखें।</string>
+    <string name="cd_voice_search_language">वॉइस सर्च की भाषा: %1$s</string>
+    <string name="voice_search_language_unsupported">यह डिवाइस %1$s नहीं पहचान सकता। कोई दूसरी भाषा चुनें, या उसे डिवाइस की वॉइस सेटिंग में जोड़ें।</string>
+</resources>

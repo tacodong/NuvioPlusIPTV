@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_search_language_auto">Auto</string>
+    <string name="voice_search_language_device">Enhetens språk</string>
+    <string name="voice_search_languages_title">Språk för röstsökning</string>
+    <string name="voice_search_languages_subtitle">Välj de språk du söker på. Tryck på knappen bredvid mikrofonen för att växla mellan dem, eller håll in den för att ändra listan.</string>
+    <string name="cd_voice_search_language">Språk för röstsökning: %1$s</string>
+    <string name="voice_search_language_unsupported">Den här enheten kan inte känna igen %1$s. Välj ett annat språk eller lägg till det i enhetens röstinställningar.</string>
+</resources>
