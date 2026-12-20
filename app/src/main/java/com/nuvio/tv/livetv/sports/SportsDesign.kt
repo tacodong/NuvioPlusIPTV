@@ -1082,48 +1082,52 @@ internal fun SportsChannelRow(
             ) { ChannelLogo(m.channel.logo, backup = m.channel.logoBackup, size = 26.dp) }
             Spacer(Modifier.width(11.dp))
             Column(Modifier.weight(1f)) {
+                // The name gets the whole first line (and scrolls when focused); the status badge
+                // leads the line below, so long names ("Web Stream - Cowboys at Rams") stay readable.
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    LiveText(name, modifier = Modifier.weight(1f, fill = false), color = ink, size = 13.sp, weight = FontWeight.ExtraBold, maxLines = 1)
-                    when {
-                        starting && !playing -> { Spacer(Modifier.width(7.dp)); PlayingBadge(accent, text = "STARTING…") }
-                        playing -> { Spacer(Modifier.width(7.dp)); PlayingBadge(accent) }
-                        // The guide line already says whether it's on: the badge only flags a guess.
-                        !showMatchConfidence || (m.sure && withGuide) -> Unit
-                        m.sure -> { Spacer(Modifier.width(7.dp)); SportsBadge("SHOWING IT", accent, NuvioTheme.colors.OnSecondary) }
-                        else -> {
-                            Spacer(Modifier.width(7.dp))
-                            LiveText(
-                                "MAYBE",
-                                modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(9.dp))
-                                    .padding(horizontal = 7.dp, vertical = 1.dp),
-                                color = Color(0xFFC9CCD6), size = 9.sp, weight = FontWeight.Black
-                            )
-                        }
-                    }
+                    LiveText(name, modifier = Modifier.weight(1f, fill = false), color = ink, size = 14.sp, weight = FontWeight.ExtraBold, maxLines = 1, marquee = focused)
                     if (best && !down) {
                         Spacer(Modifier.width(7.dp))
                         LiveText("BEST", color = accent, size = 9.sp, weight = FontWeight.Black)
                     }
                 }
                 Spacer(Modifier.height(2.dp))
-                val line = when {
-                    focused && !m.sure -> "Guess: ${m.how}"
-                    finished -> if (m.catchup) "Replay from the start" else "No replay on this channel"
-                    else -> m.program?.title?.takeIf { it != m.channel.name } ?: m.channel.group
-                }.let { base ->
-                    val p = m.program
-                    if (p != null && eventStartMs != null && kotlin.math.abs(p.startMs - eventStartMs) > 20 * 60_000L)
-                        "Airs ${com.nuvio.tv.livetv.ui.formatClock(p.startMs, use24h)} · $base" else base
-                }
-                when {
-                    problem || check?.waitingForAccount == true -> SportsProbeStatusLine(check, now)
-                    withGuide && guide != null -> {
-                        // "● Live PL: Everton v Liverpool": on now needs no words, the dot says it.
-                        val detail = if (focused && !m.sure) line else guide.detail ?: line
-                        val text = if (guide.kind == GuideKind.NOW) detail else "${guide.text} · $detail"
-                        GuideLineText(GuideLine(guide.kind, text, guide.detail), textColor = if (guide.kind == GuideKind.NOW) Color(0xFFC9CCD6) else null)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    when {
+                        starting && !playing -> { PlayingBadge(accent, text = "STARTING…"); Spacer(Modifier.width(7.dp)) }
+                        playing -> { PlayingBadge(accent); Spacer(Modifier.width(7.dp)) }
+                        // The guide line already says whether it's on: the badge only flags a guess.
+                        !showMatchConfidence || (m.sure && withGuide) -> Unit
+                        m.sure -> { SportsBadge("SHOWING IT", accent, NuvioTheme.colors.OnSecondary); Spacer(Modifier.width(7.dp)) }
+                        else -> {
+                            LiveText(
+                                "MAYBE",
+                                modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(9.dp))
+                                    .padding(horizontal = 7.dp, vertical = 1.dp),
+                                color = Color(0xFFC9CCD6), size = 9.sp, weight = FontWeight.Black
+                            )
+                            Spacer(Modifier.width(7.dp))
+                        }
                     }
-                    else -> LiveText(line, color = sub, size = 10.sp, maxLines = 1)
+                    val line = when {
+                        focused && !m.sure -> "Guess: ${m.how}"
+                        finished -> if (m.catchup) "Replay from the start" else "No replay on this channel"
+                        else -> m.program?.title?.takeIf { it != m.channel.name } ?: m.channel.group
+                    }.let { base ->
+                        val p = m.program
+                        if (p != null && eventStartMs != null && kotlin.math.abs(p.startMs - eventStartMs) > 20 * 60_000L)
+                            "Airs ${com.nuvio.tv.livetv.ui.formatClock(p.startMs, use24h)} · $base" else base
+                    }
+                    when {
+                        problem || check?.waitingForAccount == true -> SportsProbeStatusLine(check, now)
+                        withGuide && guide != null -> {
+                            // "● Live PL: Everton v Liverpool": on now needs no words, the dot says it.
+                            val detail = if (focused && !m.sure) line else guide.detail ?: line
+                            val text = if (guide.kind == GuideKind.NOW) detail else "${guide.text} · $detail"
+                            GuideLineText(GuideLine(guide.kind, text, guide.detail), textColor = if (guide.kind == GuideKind.NOW) Color(0xFFC9CCD6) else null)
+                        }
+                        else -> LiveText(line, color = sub, size = 10.sp, maxLines = 1)
+                    }
                 }
             }
             Spacer(Modifier.width(10.dp))
@@ -1137,10 +1141,13 @@ internal fun SportsChannelRow(
             }
             val from = listOfNotNull(
                 tags.takeIf { it.isNotEmpty() }?.joinToString(" · "),
-                m.channel.sourceName.takeIf { it.isNotBlank() },
+                // Not twice: a web stream's group is its source ("AIOStreams Sports"), already the line under its name.
+                m.channel.sourceName.takeIf { src ->
+                    src.isNotBlank() && !(m.program == null && src.equals(m.channel.group, ignoreCase = true))
+                },
                 more
             ).joinToString(" · ")
-            Column(Modifier.widthIn(max = 150.dp), horizontalAlignment = Alignment.End) {
+            Column(Modifier.widthIn(max = 120.dp), horizontalAlignment = Alignment.End) {
                 val tier = quality?.tier
                 val rate = quality?.rateBadge
                 if (tier != null || rate != null) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

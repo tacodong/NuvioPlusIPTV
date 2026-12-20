@@ -16,6 +16,7 @@ headings as changes land on dev. Typing in the box uses the box instead and leav
 
 
 ## Sports
+- Sports: channel names get their own line (bigger, and scroll when focused); SHOWING IT / MAYBE moved under the name
 
 
 ## Other
