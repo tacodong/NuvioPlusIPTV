@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -29,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
@@ -147,12 +149,15 @@ internal fun VoiceSearchLanguageChip(
         scale = ButtonDefaults.scale(focusedScale = 1f),
         contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.md)
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        // The TV Button's content row doesn't fill a fixed height, so center the label ourselves.
+        Box(modifier = Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -166,6 +171,13 @@ internal fun VoiceSearchLanguageDialog(
 ) {
     val picked = remember { mutableStateListOf<String>().apply { addAll(chosen) } }
     val firstItemRequester = remember { FocusRequester() }
+    val saveRequester = remember { FocusRequester() }
+    // Already-picked languages first, so they're in view without scrolling; the order is fixed
+    // while the dialog is open so rows don't jump around as they're checked.
+    val options = remember {
+        chosen.filter { it in VOICE_SEARCH_LANGUAGE_OPTIONS } +
+            VOICE_SEARCH_LANGUAGE_OPTIONS.filter { it !in chosen }
+    }
 
     LaunchedEffect(Unit) {
         repeat(10) {
@@ -187,13 +199,16 @@ internal fun VoiceSearchLanguageDialog(
                 .weight(1f, fill = false),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(VOICE_SEARCH_LANGUAGE_OPTIONS, key = { it }) { tag ->
+            items(options, key = { it }) { tag ->
                 val isChecked = tag in picked
                 val secondary = if (tag == VoiceSearchLanguageDataStore.DEVICE_LANGUAGE) null else localName(tag)
                 val primary = voiceSearchLanguageName(tag)
                 Button(
                     onClick = { if (isChecked) picked.remove(tag) else picked.add(tag) },
-                    modifier = (if (tag == VOICE_SEARCH_LANGUAGE_OPTIONS.first()) Modifier.focusRequester(firstItemRequester) else Modifier)
+                    modifier = (if (tag == options.first()) Modifier.focusRequester(firstItemRequester) else Modifier)
+                        // Right jumps to Save from anywhere in the list, so there's no need to
+                        // scroll past every language to reach it.
+                        .focusProperties { right = saveRequester }
                         .fillMaxWidth()
                         .semantics {
                             role = Role.Checkbox
@@ -239,6 +254,7 @@ internal fun VoiceSearchLanguageDialog(
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
             Button(
                 onClick = { onSave(picked.toList()) },
+                modifier = Modifier.focusRequester(saveRequester),
                 colors = ButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundCard,
                     contentColor = NuvioTheme.colors.TextPrimary
