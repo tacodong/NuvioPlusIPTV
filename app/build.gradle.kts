@@ -137,7 +137,7 @@ val dvrMpvVersion = "0.2.2"
 val forkFeaturesDir = rootProject.layout.projectDirectory.dir("shared/nuvio-fork-features")
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().matching { "UnitTest" in it.name }.configureEach {
     val marker = forkFeaturesDir.file("kotlin/src/commonMain/kotlin/nuvio/forkfeatures/language/LanguageCodes.kt").asFile
-    doFirst { check(marker.isFile) { "shared/nuvio-fork-features is missing: run git submodule update --init" } }
+    doFirst { check(marker.isFile) { "shared/nuvio-fork-features is missing: run git submodule update --init shared/nuvio-fork-features" } }
 }
 
 android {
