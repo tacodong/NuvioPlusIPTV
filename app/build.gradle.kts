@@ -131,6 +131,15 @@ val releaseStorePasswordValue = env("NUVIO_RELEASE_STORE_PASSWORD")
 
 val dvrMpvVersion = "0.2.2"
 
+// Live TV (fork): features shared with the Desktop and Smart TV forks, a git submodule.
+// See shared/nuvio-fork-features/AGENTS.md.
+// Only the unit tests use it, so app builds work without it.
+val forkFeaturesDir = rootProject.layout.projectDirectory.dir("shared/nuvio-fork-features")
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().matching { "UnitTest" in it.name }.configureEach {
+    val marker = forkFeaturesDir.file("kotlin/src/commonMain/kotlin/nuvio/forkfeatures/language/LanguageCodes.kt").asFile
+    doFirst { check(marker.isFile) { "shared/nuvio-fork-features is missing: run git submodule update --init" } }
+}
+
 android {
     namespace = "com.nuvio.tv"
     compileSdk = 36
@@ -396,7 +405,20 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // Live TV (fork): the shared fixture tests read the fixtures and strings from the submodule.
+        unitTests.all {
+            it.systemProperty("nuvio.featuresRoot", forkFeaturesDir.dir("features").asFile.absolutePath)
+            it.inputs.dir(forkFeaturesDir.dir("features")).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("forkFeatures")
+            it.inputs.dir(forkFeaturesDir.dir("strings")).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("forkFeatureStrings")
+        }
     }
+    // Live TV (fork): the shared library is compiled into the unit tests only, never the app,
+    // so this fork's own code stays as it is for PRs to upstream. Its tests check this fork
+    // against the shared fixtures.
+    sourceSets.getByName("test").java.srcDirs(
+        forkFeaturesDir.dir("kotlin/src/commonMain/kotlin"),
+        forkFeaturesDir.dir("kotlin/src/jvmTest/kotlin"),
+    )
 }
 
 // Live TV fork versioning. Each build's versionCode is Nuvio's code x 100 plus a fork build
