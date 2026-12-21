@@ -103,10 +103,9 @@ class SharedFixtureParityTest {
     }
 
     private companion object {
-        // Android TV reads "Castellano" as Latin American Spanish, and keeps three-letter
-        // codes that carry a region ("ger-CH", "por-BR") instead of mapping them to two letters.
+        // Android TV keeps three-letter codes that carry a region ("ger-CH", "por-BR")
+        // instead of mapping them to two letters.
         val KNOWN_LANGUAGE_CODES: Set<String> = setOf(
-            "\"Castellano\"",
             "\"ger-CH\"",
             "\"por-BR\"",
         )

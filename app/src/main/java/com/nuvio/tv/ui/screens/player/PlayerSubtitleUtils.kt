@@ -50,8 +50,11 @@ object PlayerSubtitleUtils {
             return "pt"
         }
 
+        // "la" only as a word of its own: "castellano" contains it too.
+        fun hasWord(word: String): Boolean = tokenized.split(' ').any { it.trim('(', ')', '[', ']') == word }
+
         if (containsAny("spanish", "espanol", "español", "castellano")) {
-            if (containsAny("latin", "latino", "latinoamerica", "latinoamericano", "lat am", "latam", "es 419", "es419", "la", "(419)")) {
+            if (containsAny("latin", "latino", "latinoamerica", "latinoamericano", "lat am", "latam", "es 419", "es419", "(419)") || hasWord("la")) {
                 return "es-419"
             }
             return "es"
