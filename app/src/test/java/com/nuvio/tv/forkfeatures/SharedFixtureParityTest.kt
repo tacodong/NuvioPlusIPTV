@@ -54,7 +54,7 @@ class SharedFixtureParityTest {
             val actual = PlayerSubtitleUtils.normalizeLanguageCode(input).ifBlank { null }
             difference(input, actual.toString(), case.strOrNull("expected").toString())
         }
-        assertKnown(differences, KNOWN_LANGUAGE_CODES)
+        assertKnown(differences, emptySet())
     }
 
     @Test
@@ -99,15 +99,6 @@ class SharedFixtureParityTest {
                 if (new.isNotEmpty()) append("New differences from the shared fixtures:\n").append(new.joinToString("\n")).append('\n')
                 if (fixed.isNotEmpty()) append("Now agree with the shared fixtures; take them off the known list:\n").append(fixed.joinToString("\n"))
             },
-        )
-    }
-
-    private companion object {
-        // Android TV keeps three-letter codes that carry a region ("ger-CH", "por-BR")
-        // instead of mapping them to two letters.
-        val KNOWN_LANGUAGE_CODES: Set<String> = setOf(
-            "\"ger-CH\"",
-            "\"por-BR\"",
         )
     }
 }

@@ -76,7 +76,17 @@ object PlayerSubtitleUtils {
         // LANGUAGE_OVERRIDES uses pt-BR (mixed case) — normalize to lowercase for consistency
         return LANGUAGE_OVERRIDES[code]?.lowercase()
             ?: LANGUAGE_OVERRIDES[normalizedCode]?.lowercase()
+            ?: withMappedPrimary(normalizedCode)
             ?: normalizedCode
+    }
+
+    /** A code with a region whose language part has a two-letter form: "ger-ch" → "de-ch", "por-br" → "pt-br". */
+    private fun withMappedPrimary(code: String): String? {
+        val primary = code.substringBefore('-', "")
+        val region = code.substringAfter('-', "")
+        if (primary.isEmpty() || region.isEmpty()) return null
+        val mapped = LANGUAGE_OVERRIDES[primary]?.lowercase() ?: return null
+        return if ('-' in mapped) mapped else "$mapped-$region"
     }
 
     private fun stripPrefixAndNormalizeLanguageCode(language: String, prefix: String): String? {
