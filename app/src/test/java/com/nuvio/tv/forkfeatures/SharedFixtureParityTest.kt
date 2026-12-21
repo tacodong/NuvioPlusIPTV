@@ -35,7 +35,7 @@ class SharedFixtureParityTest {
             val actual = "${m.title} live=${m.live} new=${m.isNew}"
             difference(input, actual, expected)
         }
-        assertKnown(differences, KNOWN_TITLE_MARKS)
+        assertKnown(differences, emptySet())
     }
 
     @Test
@@ -54,7 +54,7 @@ class SharedFixtureParityTest {
             val actual = PlayerSubtitleUtils.normalizeLanguageCode(input).ifBlank { null }
             difference(input, actual.toString(), case.strOrNull("expected").toString())
         }
-        assertKnown(differences, KNOWN_LANGUAGE_CODES)
+        assertKnown(differences, emptySet())
     }
 
     @Test
@@ -99,21 +99,6 @@ class SharedFixtureParityTest {
                 if (new.isNotEmpty()) append("New differences from the shared fixtures:\n").append(new.joinToString("\n")).append('\n')
                 if (fixed.isNotEmpty()) append("Now agree with the shared fixtures; take them off the known list:\n").append(fixed.joinToString("\n"))
             },
-        )
-    }
-
-    private companion object {
-        // Android TV does not join runs of spaces (or no-break spaces) after removing "(NEW)".
-        val KNOWN_TITLE_MARKS: Set<String> = setOf(
-            "\"Old  Spacing (NEW)\"",
-            "\"Nightly\\u00a0News (NEW)\"",
-        )
-        // Android TV reads "Castellano" as Latin American Spanish, and keeps three-letter
-        // codes that carry a region ("ger-CH", "por-BR") instead of mapping them to two letters.
-        val KNOWN_LANGUAGE_CODES: Set<String> = setOf(
-            "\"Castellano\"",
-            "\"ger-CH\"",
-            "\"por-BR\"",
         )
     }
 }

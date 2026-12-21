@@ -247,6 +247,9 @@ internal object SubtitleLanguageMatching {
             tokenized.contains(value)
         }
 
+        // "la" only as a word of its own: "castellano" contains it too.
+        fun hasWord(word: String): Boolean = tokenized.split(' ').any { it.trim('(', ')', '[', ']') == word }
+
         if (containsAny("portuguese", "portugues")) {
             return when {
                 containsAny("brazil", "brasil", "brazilian", "brasileiro", "pt br", "ptbr", "pob", "(br)") ->
@@ -267,9 +270,8 @@ internal object SubtitleLanguageMatching {
                     "latam",
                     "es 419",
                     "es419",
-                    "la",
                     "(419)",
-                )
+                ) || hasWord("la")
             ) {
                 "es-419"
             } else {
