@@ -35,7 +35,7 @@ class SharedFixtureParityTest {
             val actual = "${m.title} live=${m.live} new=${m.isNew}"
             difference(input, actual, expected)
         }
-        assertKnown(differences, KNOWN_TITLE_MARKS)
+        assertKnown(differences, emptySet())
     }
 
     @Test
@@ -103,11 +103,6 @@ class SharedFixtureParityTest {
     }
 
     private companion object {
-        // Android TV does not join runs of spaces (or no-break spaces) after removing "(NEW)".
-        val KNOWN_TITLE_MARKS: Set<String> = setOf(
-            "\"Old  Spacing (NEW)\"",
-            "\"Nightly\\u00a0News (NEW)\"",
-        )
         // Android TV reads "Castellano" as Latin American Spanish, and keeps three-letter
         // codes that carry a region ("ger-CH", "por-BR") instead of mapping them to two letters.
         val KNOWN_LANGUAGE_CODES: Set<String> = setOf(

@@ -606,6 +606,8 @@ internal data class TitleMarks(val title: String, val live: Boolean, val isNew: 
 
 private val LIVE_MARK = Regex("""^\s*live\s*[:\-–|]\s*""", RegexOption.IGNORE_CASE)
 private val NEW_MARK = Regex("""^\s*new\s*[:\-–|]\s*|\s*[(\[]\s*new\s*[)\]]\s*""", RegexOption.IGNORE_CASE)
+// Any run of spaces. On the JVM \s is ASCII only, and guides do send no-break and other spaces.
+private val SPACE_RUN = Regex("[\\s\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+")
 
 /**
  * A small least-recently-used memory, safe from any thread. The guide draws the same few hundred
@@ -633,7 +635,7 @@ private fun workOutTitleMarks(title: String): TitleMarks {
     val live = LIVE_MARK.containsMatchIn(t) || smallLive
     if (live) t = t.replace(LIVE_MARK, "")
     val isNew = NEW_MARK.containsMatchIn(t) || smallNew
-    if (isNew) t = t.replace(NEW_MARK, " ").trim()
+    if (isNew) t = t.replace(NEW_MARK, " ").replace(SPACE_RUN, " ").trim()
     return TitleMarks(t.ifBlank { title }, live, isNew)
 }
 
