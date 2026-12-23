@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.asImageBitmap
 import com.nuvio.tv.livetv.sports.SportsLookPrefs
 import com.nuvio.tv.livetv.sports.TeamInfo
+import com.nuvio.tv.livetv.ui.LiveMemo
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -50,7 +51,15 @@ internal object CardStyles {
 
 private fun rgbOf(c: Color) = doubleArrayOf(c.red.toDouble(), c.green.toDouble(), c.blue.toDouble())
 
-private fun polyPath(p: Poly, size: Size): Path = Path().apply {
+// A game often appears in several rows. Share only the drawing instructions,
+// never a team, bitmap, or size-dependent shader.
+private data class Palette(val style: CardStyle, val left: Color, val right: Color)
+private val palettes = LiveMemo<Palette, CardArt>(48)
+
+internal fun matchPalette(style: CardStyle, left: Color, right: Color): CardArt =
+    palettes.get(Palette(style, left, right)) { cardArt(style, rgbOf(left), rgbOf(right)) }
+
+internal fun polyPath(p: Poly, size: Size): Path = Path().apply {
     p.forEachIndexed { i, (x, y) ->
         val px = x / 100f * size.width; val py = y / 100f * size.height
         if (i == 0) moveTo(px, py) else lineTo(px, py)
@@ -71,7 +80,7 @@ private fun cssBrush(angle: Float, stops: List<Stop>, size: Size): Brush {
     )
 }
 
-private fun DrawScope.drawLayer(layer: Layer) {
+internal fun DrawScope.drawLayer(layer: Layer) {
     when (layer) {
         is Layer.Linear -> {
             val brush = cssBrush(layer.angle, layer.stops, size)
@@ -107,7 +116,7 @@ private fun polyShape(p: Poly) = GenericShape { size, _ ->
  */
 @Composable
 internal fun MatchCardArt(style: CardStyle, c1: Color, c2: Color, teamA: TeamInfo?, teamB: TeamInfo?, modifier: Modifier = Modifier) {
-    val art = remember(style, c1, c2) { cardArt(style, rgbOf(c1), rgbOf(c2)) }
+    val art = remember(style, c1, c2) { matchPalette(style, c1, c2) }
     val firstGhost = art.layers.indexOfFirst { it is Layer.Ghost }.let { if (it < 0) art.layers.size else it }
     // No ghost crests means no size-dependent composables. Draw the same
     // layers directly without an extra subcomposition for each game in the row.

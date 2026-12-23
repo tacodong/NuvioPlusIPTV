@@ -126,7 +126,13 @@ A playlist or guide update that fails shows a card in the top right with a **Ret
 
 In the Modern Live TV's ⚙ menu (both tabs), **Live TV display** opens a panel on the right with three pages (**Groups & channels**, **Guide**, **Look & filters**; it opens on the page for the tab you are on). **OK** on a switch turns it on or off and on a choice steps to the next one; the change shows behind the panel at once. **Built-in groups** and **Info panel parts** open a page of their own: **Back** returns to the panel, **Back** again closes it. Look & filters holds the Channel filters (**Clear filters** resets them) and **All Live TV settings**.
 
+In **Live TV display → Groups & channels → Channel rows**, use **Favorite star** and **Catch-up icon** to show or hide each symbol in the Modern Guide. Both start on. **Quality badges** keeps its own setting. With names off, hiding badges gives the programme grid more room without resizing logos.
+
+In **Live TV display → Guide → Layout**, open **Visible time slots** to keep **Auto** or choose 3, 4, 5 or 6 half-hour slots. Fewer slots give each programme more room. **Two-line programme titles** starts off. Turn it on to wrap long titles when programme times are hidden in the grid.
+
 ### Search with the Modern Interface
+
+Press **Done** on the keyboard to move to results for the submitted search when they appear.
 
 With the Modern Interface on, search has a row of tabs under the search box (**Everything**, **Live TV**, **On Demand**, **Movies & series**) and a round gear button at the end of the row. **Down** from the search box goes to the tabs; **Left / Right** moves along them and **OK** switches tab. **Down** from the tabs goes to the first results, **Up** from the first results comes back to the tabs and **Up** again to the search box. **OK** on the gear opens **Search settings** on the right (Back closes it). A search from the guide or On Demand starts on the tab chosen there.
 
@@ -225,6 +231,11 @@ Added from **Reorder Home Catalogs → Add a row → Saved**.
 | **See all** | The Downloads page, or Recordings |
 
 ### Sports
+
+In Sports settings, press **Back** after choosing teams or arranging sports to return to the row you opened.
+
+When changing channel order, the remote skips unavailable arrows. Moving a row to the top or bottom keeps the highlight on its remaining arrow.
+
 | Button | Action |
 |---|---|
 | **OK** on a game | Game info: channels, score, Remind me, Record · with **Game Autoplay** on (Settings › Sports › Watching), a live game plays full screen instead |
@@ -264,15 +275,18 @@ Added from **Reorder Home Catalogs → Add a row → Saved**.
 | **OK** on a league network | Play it in the video window · again for full screen (with the video window off in Sports settings: full screen straight away) · a network not found in your playlists: pick its channel |
 | **Hold OK** on a league network | **Watch full screen**, its **other copies**, **Pick a different channel…**, **Back to automatic** |
 | **Hold OK** on **All Events** | **Edit League List**, or take it out of the bar |
+| **▲ / ▼** between rows of games | A tap moves one row, like Home · hold to scroll quickly; it stops at the top or bottom, and letting go lands on the row in view |
 | **◀** in a My Sports row | Back into the games already played (the row opens on the game on now or next) |
 | **OK** on a team in **Tables** | Its card, as in the classic Tables (its games open their game page) |
-| **Hold OK** on a game card | Plays it (its best channel) in the video window: on All Events, a sport's or a league's page the window is at the top of the panel on the right; on My Sports at the top of the page, with **Full screen**, **Game page** and **Stop** (with the video window off in Sports settings: full screen) |
+| **Hold OK** on a game card | With **Game Autoplay** on, hold OK during a live game to see channels and game details. Finished games and games without a matched channel open details. Otherwise, including before kickoff, this plays it (its best channel) in the video window: on All Events, a sport's or a league's page the window is at the top of the panel on the right; on My Sports at the top of the page, with **Full screen**, **Game page** and **Stop** (with the video window off in Sports settings: full screen) |
 | **Play/Pause** (Sports) | Pauses or resumes what plays in the video window (only while the window is showing: a game, or something you started from Sports) |
 | **OK** on a game card | Its game page · with **Game Autoplay** on (Settings › Sports › Watching), a live game plays full screen on the channel it picks instead (no channel it can pick: the game page) |
-| **OK** on a channel on a game's page | Plays it in the window beside the score and the highlight goes up to the window · **OK** on the window (or **OK** again on the same channel): full screen · **▼** goes back down to the channels; the picture keeps playing while you scroll down |
+| **OK** on a channel on a game's page | Plays it in the window beside the score and the highlight stays on the channel · **OK** on the window (or **OK** again on the same channel): full screen · **▼** goes back down to the channels; the picture keeps playing while you scroll down |
+| **▼** from **Today** | Move into the first game row, starting on the first card if no position is saved |
+| **Back** in an **All Events** game row | Open the side menu directly |
 | **◀** on the day row | Back into the past 7 days (the row opens on Today, and the day you are on stays in the middle) |
 | **Back** in full screen (a game, league channel, highlight or replay started from Sports) | Back to Sports, where you started it (Stop also stops it) |
-| **Back** on a Sports page | Like Home: first back to the start of the row you're in (in My Sports, the game on now or next), then the side menu, then Home (a game's page, the Follow page and menus close first; a game opened from the Calendar goes back there) |
+| **Back** elsewhere on a Sports page | Like Home: first back to the start of the row you're in (in My Sports, the game on now or next), then the side menu, then Home (a game's page, the Follow page and menus close first; a game opened from the Calendar goes back there) |
 
 ### Pick Your Teams and Edit League List with the Modern Interface
 Opened with the round **Follow** button (Pick Your Teams) or **Hold OK** on **All Events** (Edit League List). The two pills at the top switch between them.
@@ -352,6 +366,8 @@ The right side is now a details card: a big backdrop with the title, year, ratin
 | **◀ / ▶** in a full-screen pane | The next pane · **▲** top bar · **▼** the picker |
 | **◀** at the left edge of the picker | Up to the top first · again opens the menu |
 | **Make primary** in a small pane's picker | Swap that pane into the big pane (P1) · it keeps playing (three-screen layouts and 1 wide on top, 3 below) |
+| **◀ / ▶** on the top bar | Skip unavailable buttons |
+| **Back** after opening Layout from the top bar | Return to the Layout button without changing the layout |
 | **Back** | Close the picker → back to all the panes (still playing) → hide the bar → leave Multiview, with the big pane (P1) playing full screen |
 | **Exit** in the top bar | Leave Multiview, with the big pane (P1) playing full screen |
 | **Back** in that full screen | Back where Multiview was opened: Sports if you started it from Sports, otherwise the guide |
@@ -373,6 +389,7 @@ With **Keep Lists Open When Changing Channel** on, **OK** on a channel or game p
 | Music **Library** tab | Chips **Playlists · Songs · Albums · Artists** (OK again shows everything), then sort, grid/list and **+** new playlist. **Liked songs** and **History** open one song list (Play, Shuffle, Download all, Search, Sort, and All / YouTube Music / This TV / Downloaded); **Back** returns. **Downloaded** opens the Local tab |
 | Downloads page **Music** tab | Albums on the left; **OK** moves onto its songs. **OK** on a saved song plays the album from it, **OK** on a grey song downloads it, hold **OK**: the song's menu. **Left** goes back to the albums |
 | Music **Local** tab | **Downloaded** comes first: an album's downloaded songs sit under one album line (**OK** opens or closes it), songs on their own as rows. The highlighted album or song shows on the right with **Play**, **Move To** and **Remove download**. Music found on this TV and USB drives follows below |
+| **OK** on **Retry** in NuTube | Load the next page again without leaving the current list |
 | NuTube **Subscriptions** tab | Your channels down the left (**All**, YouTube's top channels, then **A–Z**). Opens on **All**: Most relevant, Shorts from your channels, then everything newest first. **OK** on a channel shows its videos on the same screen (Shorts after the first row) and moves onto them; hold **OK** on a channel: its menu |
 | In the Subscriptions videos | The channel list shrinks to pictures so the videos get the width · **Left** from the first column or **Back**: the full list comes back on the channel you picked · **Down** from the top bar also lands on that channel |
 | Hold **OK** on a video card | Its menu, with **Download** (the same side menu as the player's Download button) |

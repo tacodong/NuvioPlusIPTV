@@ -392,10 +392,21 @@ class LiveTvRecordingScheduler @Inject constructor(
             lengthMin = ((stopMs - startMs) / 60_000L).toInt().coerceAtLeast(1),
             days = days
         )
+        val manualMessage = manualRecordingMessage(title, startMs, days)
         scope.launch {
-            mutex.withLock { _repeats.value = _repeats.value + rule; save() }
-            expandRepeats()
+            val saved = mutex.withLock {
+                val next = _repeats.value + rule
+                persistChange(repeats = next) { _repeats.value = next }
+            }
+            if (saved) {
+                expandRepeats()
+                LiveTvNotice.show(manualMessage)
+            }
         }
+        return context.getString(R.string.iptv_rec_schedule_saving)
+    }
+
+    private fun manualRecordingMessage(title: String, startMs: Long, days: Set<Int>): String {
         val time = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(startMs))
         return when (RepeatRule.daysKind(days)) {
             RepeatRule.DaysKind.LIST -> context.getString(
@@ -412,11 +423,14 @@ class LiveTvRecordingScheduler @Inject constructor(
     fun removeRepeat(id: String) {
         scope.launch {
             mutex.withLock {
-                _repeats.value = _repeats.value.filterNot { it.id == id }
+                val repeats = _repeats.value.filterNot { it.id == id }
                 val gone = _schedules.value.filter { it.seriesId == id }
-                gone.forEach { disarm(it) }
-                _schedules.value = _schedules.value - gone.toSet()
-                save()
+                val schedules = _schedules.value - gone.toSet()
+                persistChange(schedules = schedules, repeats = repeats) {
+                    _repeats.value = repeats
+                    _schedules.value = schedules
+                    gone.forEach { disarm(it) }
+                }
             }
         }
     }
@@ -427,8 +441,9 @@ class LiveTvRecordingScheduler @Inject constructor(
      */
     fun add(channel: LiveChannel, program: EpgProgram, seriesId: String? = null): String {
         val (s, message) = prepare(channel, program, seriesId)
-        if (s != null) scope.launch { insert(s) }
-        return message
+        if (s == null) return message
+        scope.launch { insert(s, onSaved = { LiveTvNotice.show(message) }) }
+        return context.getString(R.string.iptv_rec_schedule_saving)
     }
 
     private suspend fun currentGuideOffset(): Long? = try {
@@ -447,7 +462,7 @@ class LiveTvRecordingScheduler @Inject constructor(
     }
 
     /** Puts a show in the list (unless that airing is already in it) and sets its alarm. */
-    private suspend fun insert(schedule: RecordingSchedule, guideOffsetMs: Long? = null, matchKeyword: Boolean = false) {
+    private suspend fun insert(schedule: RecordingSchedule, guideOffsetMs: Long? = null, matchKeyword: Boolean = false, onSaved: (() -> Unit)? = null) {
         val s = schedule.withGuideDetails(guideOffsetMs)
         mutex.withLock {
             if (_schedules.value.any {
@@ -463,9 +478,10 @@ class LiveTvRecordingScheduler @Inject constructor(
                     recorder.recordings.value.any { it.channelKey == s.channel.key && it.programStartMs == s.startMs }
                 ) return@withLock
             }
-            _schedules.value = (_schedules.value + s).sortedBy { it.startMs }
-            save()
+            val next = (_schedules.value + s).sortedBy { it.startMs }
+            if (!persistChange(schedules = next) { _schedules.value = next }) return@withLock
             arm(s)
+            onSaved?.invoke()
         }
     }
 
@@ -559,10 +575,7 @@ class LiveTvRecordingScheduler @Inject constructor(
         scope.launch {
             mutex.withLock {
                 val gone = _schedules.value.filter { it.channel.key == base && it.startMs == startMs }
-                gone.forEach { markSeenLocked(it) }
-                gone.forEach { disarm(it) }
-                _schedules.value = _schedules.value - gone.toSet()
-                save()
+                cancelLocked(gone)
             }
         }
     }
@@ -570,10 +583,27 @@ class LiveTvRecordingScheduler @Inject constructor(
     fun cancel(id: String) {
         scope.launch {
             mutex.withLock {
-                _schedules.value.firstOrNull { it.id == id }?.let { markSeenLocked(it); disarm(it) }
-                _schedules.value = _schedules.value.filterNot { it.id == id }
-                save()
+                cancelLocked(_schedules.value.filter { it.id == id })
             }
+        }
+    }
+
+    // Stage the cancellation markers with the schedule before touching alarms.
+    private fun cancelLocked(gone: List<RecordingSchedule>) {
+        if (gone.isEmpty()) return
+        var rules = _series.value
+        var repeats = _repeats.value
+        for (item in gone) {
+            val updated = markSeen(item, rules, repeats)
+            rules = updated.first
+            repeats = updated.second
+        }
+        val schedules = _schedules.value - gone.toSet()
+        persistChange(schedules, rules, repeats) {
+            _series.value = rules
+            _repeats.value = repeats
+            _schedules.value = schedules
+            gone.forEach { disarm(it) }
         }
     }
 
@@ -588,11 +618,15 @@ class LiveTvRecordingScheduler @Inject constructor(
         val rule = SeriesRule("r" + System.nanoTime(), ChannelSnapshot.of(channel), title, newOnly = newOnly)
         val now = System.currentTimeMillis()
         val takePicked = program.stopMs > now && (!newOnly || isNew(program))
+        val savedMessage = if (newOnly) context.getString(R.string.iptv_rec_recording_new_episodes_on, title, channel.name)
+            else context.getString(R.string.iptv_rec_recording_every_on, title, channel.name)
         scope.launch {
-            mutex.withLock {
-                _series.value = _series.value + rule
-                save()
+            val saved = mutex.withLock {
+                val next = _series.value + rule
+                persistChange(rules = next) { _series.value = next }
             }
+            if (!saved) return@launch
+            LiveTvNotice.show(savedMessage)
             var pickedEp: String? = null
             if (takePicked) {
                 val (s, _) = prepare(channel, program, rule.id)
@@ -608,8 +642,7 @@ class LiveTvRecordingScheduler @Inject constructor(
             }
             expandSeries()
         }
-        return if (newOnly) context.getString(R.string.iptv_rec_recording_new_episodes_on, title, channel.name)
-        else context.getString(R.string.iptv_rec_recording_every_on, title, channel.name)
+        return context.getString(R.string.iptv_rec_schedule_saving)
     }
 
     /** Records upcoming guide airings with a title containing [keyword] on this channel. */
@@ -638,17 +671,17 @@ class LiveTvRecordingScheduler @Inject constructor(
         scope.launch {
             mutex.withLock {
                 if (_series.value.any { it.id == seriesId && it.matchKeyword }) return@launch
-                _series.value = _series.value.map { if (it.id == seriesId) it.copy(newOnly = newOnly) else it }
-                if (newOnly) {
-                    // Repeats it already set that haven't started go.
-                    val now = System.currentTimeMillis()
-                    val gone = _schedules.value.filter {
-                        it.seriesId == seriesId && it.startMs > now && it.isNew == false
-                    }
+                val rules = _series.value.map { if (it.id == seriesId) it.copy(newOnly = newOnly) else it }
+                val now = System.currentTimeMillis()
+                val gone = if (newOnly) _schedules.value.filter {
+                    it.seriesId == seriesId && it.startMs > now && it.isNew == false
+                } else emptyList()
+                val schedules = _schedules.value - gone.toSet()
+                persistChange(schedules = schedules, rules = rules) {
+                    _series.value = rules
+                    _schedules.value = schedules
                     gone.forEach { disarm(it) }
-                    _schedules.value = _schedules.value - gone.toSet()
                 }
-                save()
             }
             if (!newOnly) expandSeries()
         }
@@ -661,16 +694,18 @@ class LiveTvRecordingScheduler @Inject constructor(
     fun setPadding(seriesId: String, preMin: Int, postMin: Int) {
         scope.launch {
             mutex.withLock {
-                _series.value = _series.value.map { if (it.id == seriesId) it.copy(preMin = preMin, postMin = postMin) else it }
-                val (pre, post) = paddingFor(seriesId)
+                val rules = _series.value.map { if (it.id == seriesId) it.copy(preMin = preMin, postMin = postMin) else it }
+                val pre = preMin.takeIf { it >= 0 }?.let { it * 60_000L } ?: padPreMs
+                val post = postMin.takeIf { it >= 0 }?.let { it * 60_000L } ?: padPostMs
                 val changed = _schedules.value.filter { it.seriesId == seriesId && (it.preMs != pre || it.postMs != post) }
-                if (changed.isNotEmpty()) {
+                val updated = changed.associate { it.id to it.copy(preMs = pre, postMs = post) }
+                val schedules = _schedules.value.map { updated[it.id] ?: it }
+                persistChange(schedules = schedules, rules = rules) {
+                    _series.value = rules
+                    _schedules.value = schedules
                     changed.forEach { disarm(it) }
-                    val updated = changed.associate { it.id to it.copy(preMs = pre, postMs = post) }
-                    _schedules.value = _schedules.value.map { updated[it.id] ?: it }
                     updated.values.forEach { arm(it) }
                 }
-                save()
             }
         }
     }
@@ -792,11 +827,14 @@ class LiveTvRecordingScheduler @Inject constructor(
     fun removeSeries(id: String) {
         scope.launch {
             mutex.withLock {
-                _series.value = _series.value.filterNot { it.id == id }
+                val rules = _series.value.filterNot { it.id == id }
                 val gone = _schedules.value.filter { it.seriesId == id }
-                gone.forEach { disarm(it) }
-                _schedules.value = _schedules.value - gone.toSet()
-                save()
+                val schedules = _schedules.value - gone.toSet()
+                persistChange(schedules = schedules, rules = rules) {
+                    _series.value = rules
+                    _schedules.value = schedules
+                    gone.forEach { disarm(it) }
+                }
             }
         }
     }
@@ -818,9 +856,11 @@ class LiveTvRecordingScheduler @Inject constructor(
         if (keep <= 0) return
         recorder.recordings.value
             // Another TV's recordings (on the network folder) are that TV's to keep or drop.
-            .filter { it.seriesId == seriesId && !it.isRecording && !it.fromOtherTv }
+            // Only finished recordings count: a failed one must not push out a good one.
+            .filter { it.seriesId == seriesId && it.status == RecordingStatus.DONE && !it.fromOtherTv }
             .sortedByDescending { it.programStartMs.takeIf { s -> s > 0 } ?: it.startedAtMs }
             .drop(keep)
+            .filterNot { it.keepForever }
             .forEach { recorder.delete(it.id) }
     }
 
@@ -998,10 +1038,9 @@ class LiveTvRecordingScheduler @Inject constructor(
                     arm(s); recorder.stopServiceIfIdle(); return@launch
                 }
                 val channel = freshChannel(s.channel)
-                if (!matchKeyword) markSeen(s)
                 val recording = recorder.start(channel, channel.url, s.title, s.episode, s.description, s.startMs, s.stopMs, s.stopMs + s.post,
                     onFinished = { rec -> s.seriesId?.let { keepOnlyNewest(it) } }, seriesId = s.seriesId)
-                if (matchKeyword && recording.isRecording && recording.channelKey == channel.key && recording.programStartMs != s.startMs) {
+                if (recording.isRecording && recording.programStartMs != s.startMs) {
                     // The recorder kept the channel's earlier airing, which may still have padding
                     // left. Retry this airing when that recording ends, while it can still be recorded.
                     val retryAt = minOf(s.stopMs, maxOf(recording.stopAtMs, System.currentTimeMillis() + KEYWORD_LIVE_RETRY_MS))
@@ -1015,6 +1054,7 @@ class LiveTvRecordingScheduler @Inject constructor(
                     recorder.stopServiceIfIdle()
                     return@launch
                 }
+                if (!matchKeyword) markSeen(s)
                 remove(s)
                 LiveTvNotice.show(context.getString(R.string.iptv_rec_recording_on_channel, s.title, channel.name))
                 if (_repeats.value.any { it.id == s.seriesId }) expandRepeats()
@@ -1219,31 +1259,27 @@ class LiveTvRecordingScheduler @Inject constructor(
      * A series episode you cancelled by hand: remember it, so the next guide refresh doesn't set
      * it again. Call with the lock held.
      */
-    private fun markSeenLocked(s: RecordingSchedule) {
-        val id = s.seriesId ?: return
-        if (_repeats.value.any { it.id == id }) {
-            // A repeating recording's airing cancelled by hand: not set again.
-            _repeats.value = _repeats.value.map { r ->
+    private fun markSeen(
+        s: RecordingSchedule, rules: List<SeriesRule>, repeats: List<RepeatRule>
+    ): Pair<List<SeriesRule>, List<RepeatRule>> {
+        val id = s.seriesId ?: return rules to repeats
+        if (repeats.any { it.id == id }) {
+            return rules to repeats.map { r ->
                 if (r.id == id && s.startMs !in r.skipped) r.copy(skipped = (r.skipped + s.startMs).takeLast(60)) else r
             }
-            return
         }
-        if (_series.value.any { it.id == id && it.matchKeyword }) {
+        if (rules.any { it.id == id && it.matchKeyword }) {
             val keepSince = System.currentTimeMillis() - KEYWORD_LOOKAHEAD_MS
-            val guideStart = s.guideStartMs ?: s.startMs
-            _series.value = _series.value.map { rule ->
-                // The same channel and time identify this airing for every keyword rule, even if
-                // the guide used flags in its original title that aren't in the recording title.
-                if (rule.matchKeyword && rule.channel.key == s.channel.key && guideStart !in rule.skippedStarts) {
-                    rule.copy(skippedStarts = rule.skippedStarts.filter { it >= keepSince } + guideStart)
-                } else rule
-            }
-            return
+            val start = s.guideStartMs ?: s.startMs
+            return rules.map { r ->
+                if (r.matchKeyword && r.channel.key == s.channel.key && start !in r.skippedStarts)
+                    r.copy(skippedStarts = r.skippedStarts.filter { it >= keepSince } + start) else r
+            } to repeats
         }
-        val ep = episodeKey(s.episode) ?: return
-        _series.value = _series.value.map { r ->
+        val ep = episodeKey(s.episode) ?: return rules to repeats
+        return rules.map { r ->
             if (r.id == id && ep !in r.seen) r.copy(seen = (r.seen + ep).takeLast(500)) else r
-        }
+        } to repeats
     }
 
     /** A series episode is being recorded: remember it, so its repeats are skipped from now on. */
@@ -1275,15 +1311,41 @@ class LiveTvRecordingScheduler @Inject constructor(
     // ------------------------------------------------------------------ saving
 
     private fun save() {
-        runCatching { writeSchedules(_series.value) }
+        try {
+            writeSchedules(_series.value)
+        } catch (error: Exception) {
+            reportSaveFailure(error)
+        }
     }
 
-    private fun writeSchedules(rules: List<SeriesRule>) {
+    private fun reportSaveFailure(error: Exception) {
+        Log.e(TAG, "Couldn't save recording schedules", error)
+        LiveTvNotice.show(context.getString(R.string.iptv_rec_schedule_save_failed))
+    }
+
+    private fun persistChange(
+        schedules: List<RecordingSchedule> = _schedules.value,
+        rules: List<SeriesRule> = _series.value,
+        repeats: List<RepeatRule> = _repeats.value,
+        publish: () -> Unit
+    ): Boolean = try {
+        persistRecordingChange({ writeSchedules(rules, schedules, repeats) }, publish)
+        true
+    } catch (error: Exception) {
+        reportSaveFailure(error)
+        false
+    }
+
+    private fun writeSchedules(
+        rules: List<SeriesRule>,
+        schedules: List<RecordingSchedule> = _schedules.value,
+        repeats: List<RepeatRule> = _repeats.value
+    ) {
         file.parentFile?.mkdirs()
         val o = JSONObject()
-        o.put("schedules", JSONArray().apply { _schedules.value.forEach { put(it.toJson()) } })
+        o.put("schedules", JSONArray().apply { schedules.forEach { put(it.toJson()) } })
         o.put("series", JSONArray().apply { rules.forEach { put(it.toJson()) } })
-        o.put("repeats", JSONArray().apply { _repeats.value.forEach { put(it.toJson()) } })
+        o.put("repeats", JSONArray().apply { repeats.forEach { put(it.toJson()) } })
         val tmp = File(file.parentFile, file.name + ".tmp")
         tmp.writeText(o.toString())
         if (!tmp.renameTo(file)) { tmp.copyTo(file, overwrite = true); tmp.delete() }
@@ -1377,4 +1439,10 @@ class RecordingAlarmReceiver : BroadcastReceiver() {
             else -> scheduler.start() // boot: set the alarms again
         }
     }
+}
+
+/** Publish only after the new schedule has reached storage. */
+internal fun persistRecordingChange(persist: () -> Unit, publish: () -> Unit) {
+    persist()
+    publish()
 }

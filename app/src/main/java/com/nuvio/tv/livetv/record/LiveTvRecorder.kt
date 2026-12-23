@@ -1190,10 +1190,24 @@ class LiveTvRecorder @Inject constructor(
         video.recordCommercialCues = true
         val audio = audioUrl?.let { com.nuvio.tv.livetv.player.HlsPieces.Track(it, dir, "a", headers, connect) }
         fun nothingYet() = canGiveUp && video.saved.isEmpty() && System.currentTimeMillis() - began > HLS_GIVE_UP_MS
+        // As for TS: low on space three checks running (15 s) stops the recording. Checked from
+        // here because a catch-up show saves all its pieces in one pass of the loop below.
+        var spaceCheckedAt = began
+        var lowChecks = 0
+        fun checkSpace() {
+            val now = System.currentTimeMillis()
+            if (now - spaceCheckedAt < 5_000) return
+            spaceCheckedAt = now
+            if (ensureSpace(dir, protect = rec.id)) lowChecks = 0
+            else if (++lowChecks >= 3) {
+                stopReasons.putIfAbsent(rec.id, context.getString(R.string.iptv_rec_problem_storage_ran_out) to RecordingProblemCode.STORAGE)
+                stopRequested += rec.id
+            }
+        }
         // A stop (or an HLS replay that's sent nothing) cuts a piece part way instead of waiting
         // for it: some providers send a whole show as one long piece, at viewing speed.
         listOfNotNull(video, audio).forEach { t ->
-            t.stopNow = { rec.id in stopRequested || nothingYet() }
+            t.stopNow = { checkSpace(); rec.id in stopRequested || nothingYet() }
             t.keepCut = { rec.id in stopRequested }
         }
         val playlist = playlistFileOf(dir)
@@ -1357,6 +1371,8 @@ class LiveTvRecorder @Inject constructor(
         val drive = dir.parentFile?.absolutePath ?: return false
         val oldest = _recordings.value
             .filter { !it.isRecording && it.id != protect && File(it.dir).parentFile?.absolutePath == drive && !NetworkFolderStore.isNetworkDir(File(it.dir)) }
+            // Never one kept for good or being watched.
+            .filter { !it.keepForever && !LiveTvRecordingServer.playedRecently(it.id, PLAYING_GRACE_MS) }
             .sortedBy { it.startedAtMs }
         for (r in oldest) {
             if (free() >= MIN_FREE) break

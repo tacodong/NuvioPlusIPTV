@@ -7,6 +7,7 @@ import android.view.SoundEffectConstants
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.LaunchedEffect
@@ -37,6 +38,7 @@ import com.nuvio.tv.livetv.sports.SportsLogoImage
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.background
 import com.nuvio.tv.livetv.data.ForkHttp
@@ -522,18 +524,17 @@ internal fun deepen(c: Color): Color {
  * The subtle gradient behind logos (league badges, tiles): the base colour at the start, a slightly darker shade
  * of the same colour at the end, along a 75 degree line (nearly top to bottom, leaning a little to the right).
  */
-internal fun Modifier.badgeGradient(base: Color): Modifier = drawBehind {
+internal fun Modifier.badgeGradient(base: Color): Modifier = drawWithCache {
     val a = Math.toRadians(75.0)
     val dx = kotlin.math.cos(a).toFloat()
     val dy = kotlin.math.sin(a).toFloat()
     val half = (kotlin.math.abs(dx * size.width) + kotlin.math.abs(dy * size.height)) / 2f
     val c = Offset(size.width / 2f, size.height / 2f)
-    drawRect(
-        Brush.linearGradient(
+    val brush = Brush.linearGradient(
             listOf(base, androidx.compose.ui.graphics.lerp(base, Color.Black, 0.26f)),
             start = Offset(c.x - dx * half, c.y - dy * half), end = Offset(c.x + dx * half, c.y + dy * half),
         )
-    )
+    onDrawBehind { drawRect(brush) }
 }
 
 /**
@@ -541,7 +542,8 @@ internal fun Modifier.badgeGradient(base: Color): Modifier = drawBehind {
  * right) whose line is as long as the box needs it to be, so the first colour sits exactly in one corner and the
  * last in the opposite one (the same as CSS `linear-gradient(135deg, ...)`), whatever the box's proportions.
  */
-internal fun Modifier.angleGradient(colors: List<Color>, cssDegrees: Float, stops: List<Float>? = null): Modifier = drawBehind {
+internal fun Modifier.angleGradient(colors: List<Color>, cssDegrees: Float, stops: List<Float>? = null): Modifier = drawWithCache {
+    // The brush is built when the size or colours change, not on every frame drawn.
     val a = Math.toRadians(cssDegrees.toDouble())
     val dx = kotlin.math.sin(a).toFloat()
     val dy = -kotlin.math.cos(a).toFloat()
@@ -551,7 +553,7 @@ internal fun Modifier.angleGradient(colors: List<Color>, cssDegrees: Float, stop
     val end = Offset(c.x + dx * half, c.y + dy * half)
     val brush = if (stops == null) Brush.linearGradient(colors, start = start, end = end)
     else Brush.linearGradient(*stops.zip(colors).toTypedArray(), start = start, end = end)
-    drawRect(brush)
+    onDrawBehind { drawRect(brush) }
 }
 
 /**
@@ -585,7 +587,18 @@ internal fun cardMiddle(a: Color, b: Color, k: Float = 0.5f): Color = Color(
  *    red/green middle stays neutral instead of olive;
  *  - two extra stops (25% and 75%) ease each corner into the middle, so there is no hard edge at the transition.
  */
-internal fun Modifier.matchGradient(a: Color, b: Color): Modifier {
+internal fun Modifier.matchGradient(a: Color, b: Color): Modifier =
+    angleGradient(matchColors(a, b), 135f, MATCH_STOPS)
+
+internal val MATCH_STOPS = listOf(0f, 0.25f, 0.5f, 0.75f, 1f)
+
+/** The colour maths for a pair of teams, done once: cards are redrawn far more often than pairs change. */
+private val matchColorCache = android.util.LruCache<Pair<Color, Color>, List<Color>>(128)
+
+internal fun matchColors(a: Color, b: Color): List<Color> =
+    matchColorCache.get(a to b) ?: computeMatchColors(a, b).also { matchColorCache.put(a to b, it) }
+
+private fun computeMatchColors(a: Color, b: Color): List<Color> {
     var va = vivid(a)
     var vb = vivid(b)
     val ha = FloatArray(3).also { android.graphics.Color.colorToHSV(va.toArgb(), it) }
@@ -621,7 +634,7 @@ internal fun Modifier.matchGradient(a: Color, b: Color): Modifier {
     } else cardMiddle(va, vb)
     val q1 = androidx.compose.ui.graphics.lerp(va, mid, 0.62f)
     val q3 = androidx.compose.ui.graphics.lerp(mid, vb, 0.38f)
-    return angleGradient(listOf(va, q1, mid, q3, vb), 135f, listOf(0f, 0.25f, 0.5f, 0.75f, 1f))
+    return listOf(va, q1, mid, q3, vb)
 }
 
 /** League circle colours from the design render (start at the top left, end at the bottom right), by league id. */
@@ -784,11 +797,17 @@ internal fun teamCardColor(team: TeamInfo): Long? {
 }
 
 @Composable
-internal fun rememberTeamPaint(team: TeamInfo): Color {
+internal fun rememberTeamPaint(team: TeamInfo): Color = rememberTeamPaint(team, null)
+
+@Composable
+internal fun rememberTeamPaint(team: TeamInfo, showArt: State<Boolean>?): Color {
     measuredTeamColor(team.name)?.let { return it }
     val known = TeamColors.paint(team)
     teamCardColor(known)?.let { return Color(it) }
     val url = team.logo?.takeIf { it.isNotBlank() } ?: return teamColor(known)
+    // A colour miss can download and decode the crest. Wait for the same
+    // signal as the artwork, but keep saved colours while scrolling.
+    if (showArt != null && !showArt.value) return MuiLogoColors.peek(url) ?: teamColor(known)
     return androidx.compose.runtime.key(url) {
         val logo by produceState(MuiLogoColors.peek(url)) { value = MuiLogoColors.dominant(url) }
         logo ?: teamColor(known)
