@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_search_language_auto">Auto</string>
+    <string name="voice_search_language_device">Jezik uređaja</string>
+    <string name="voice_search_languages_title">Jezici glasovne pretrage</string>
+    <string name="voice_search_languages_subtitle">Odaberite jezike na kojima pretražujete. Pritisnite dugme pored mikrofona da prelazite između njih ili ga zadržite da promijenite ovu listu.</string>
+    <string name="cd_voice_search_language">Jezik glasovne pretrage: %1$s</string>
+    <string name="voice_search_language_unsupported">Ovaj uređaj ne može prepoznati %1$s. Odaberite drugi jezik ili ga dodajte u glasovnim postavkama uređaja.</string>
+</resources>
