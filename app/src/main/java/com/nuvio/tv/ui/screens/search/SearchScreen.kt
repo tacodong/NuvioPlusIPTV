@@ -126,6 +126,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import androidx.compose.ui.res.stringResource
 import com.nuvio.tv.R
+import com.nuvio.tv.data.local.VoiceSearchLanguageDataStore
 
 /** Skeleton rows shown while a search is pending, matching the two mobile renders. */
 private const val SEARCH_SKELETON_ROW_COUNT = 2
@@ -165,6 +166,12 @@ fun SearchScreen(
     val strVoiceMicPermission = stringResource(R.string.search_voice_mic_permission)
     val strVoiceFailed = stringResource(R.string.search_voice_failed)
     val strVoiceUnavailable = stringResource(R.string.search_voice_unavailable)
+    val voiceLanguages by viewModel.voiceSearchLanguages.collectAsState()
+    var showVoiceLanguageDialog by remember { mutableStateOf(false) }
+    val strVoiceLanguageUnsupported = stringResource(
+        R.string.voice_search_language_unsupported,
+        voiceSearchLanguageName(voiceLanguages.active)
+    )
     val voiceFocusRequester = remember { FocusRequester() }
     val searchFocusRequester = remember { FocusRequester() }
     val discoverFirstItemFocusRequester = remember { FocusRequester() }
@@ -221,6 +228,14 @@ fun SearchScreen(
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+            // With a language picked by the mic, listen for that one instead of the speech
+            // service's own default (often English whatever the TV's language is).
+            voiceLanguages.active
+                .takeIf { it != VoiceSearchLanguageDataStore.DEVICE_LANGUAGE }
+                ?.let { tag ->
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, tag)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, tag)
+                }
         }
     }
     val hasRecordAudioPermission by remember(context) {
@@ -255,6 +270,7 @@ fun SearchScreen(
     LaunchedEffect(hasRecordAudioPermission) {
         recordAudioPermissionGranted = hasRecordAudioPermission
     }
+    val strVoiceLanguageUnsupportedState = rememberUpdatedState(strVoiceLanguageUnsupported)
     DisposableEffect(speechRecognizer) {
         val listener = object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) = Unit
@@ -279,6 +295,9 @@ fun SearchScreen(
                     SpeechRecognizer.ERROR_CLIENT -> Unit
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
                         Toast.makeText(context, strVoiceMicPermission, Toast.LENGTH_SHORT).show()
+                    SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+                    SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+                        Toast.makeText(context, strVoiceLanguageUnsupportedState.value, Toast.LENGTH_LONG).show()
                     else ->
                         Toast.makeText(context, strVoiceFailed, Toast.LENGTH_SHORT).show()
                 }
@@ -321,6 +340,17 @@ fun SearchScreen(
                 Toast.makeText(context, strVoiceUnavailable, Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    if (showVoiceLanguageDialog) {
+        VoiceSearchLanguageDialog(
+            chosen = voiceLanguages.chosen,
+            onSave = { tags ->
+                viewModel.setVoiceSearchLanguages(tags)
+                showVoiceLanguageDialog = false
+            },
+            onDismiss = { showVoiceLanguageDialog = false }
+        )
     }
 
     val posterCardStyle = remember(uiState.posterCardCornerRadiusDp) {
@@ -740,6 +770,21 @@ fun SearchScreen(
                     isVoiceListening = isVoiceListening,
                     voiceRmsLevel = voiceRmsLevel,
                     onVoiceSearch = launchVoiceSearch,
+                    voiceLanguageChip = {
+                        VoiceSearchLanguageChip(
+                            activeTag = voiceLanguages.active,
+                            chosen = voiceLanguages.chosen,
+                            isVoiceListening = isVoiceListening,
+                            onClick = {
+                                if (voiceLanguages.chosen.size > 1) {
+                                    viewModel.cycleVoiceSearchLanguage()
+                                } else {
+                                    showVoiceLanguageDialog = true
+                                }
+                            },
+                            onLongClick = { showVoiceLanguageDialog = true }
+                        )
+                    },
                     onMoveToResults = {
                         // D-pad down from the text field is the user's confirmation that the
                         // live-search results are useful, even before a particular card opens.
@@ -1363,6 +1408,7 @@ private fun SearchInputField(
     isVoiceListening: Boolean,
     voiceRmsLevel: Float,
     onVoiceSearch: () -> Unit,
+    voiceLanguageChip: (@Composable () -> Unit)? = null,
     onMoveToResults: () -> Unit,
     onOpenDiscover: () -> Unit,
     discoverFocusRequester: FocusRequester? = null,
@@ -1503,6 +1549,11 @@ private fun SearchInputField(
                         tint = if (isVoiceListening) themeAccent else NuvioTheme.colors.TextPrimary
                     )
                 }
+            }
+
+            if (voiceLanguageChip != null) {
+                Spacer(modifier = Modifier.width(NuvioTheme.spacing.sm))
+                voiceLanguageChip()
             }
 
             Spacer(modifier = Modifier.width(NuvioTheme.spacing.md))

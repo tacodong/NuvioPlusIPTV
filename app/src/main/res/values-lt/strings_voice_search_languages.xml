@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_search_language_auto">Auto</string>
+    <string name="voice_search_language_device">Įrenginio kalba</string>
+    <string name="voice_search_languages_title">Paieškos balsu kalbos</string>
+    <string name="voice_search_languages_subtitle">Pasirinkite kalbas, kuriomis ieškote. Paspauskite mygtuką šalia mikrofono, kad perjungtumėte, arba palaikykite, kad pakeistumėte šį sąrašą.</string>
+    <string name="cd_voice_search_language">Paieškos balsu kalba: %1$s</string>
+    <string name="voice_search_language_unsupported">Šis įrenginys negali atpažinti kalbos: %1$s. Pasirinkite kitą kalbą arba pridėkite ją įrenginio balso nustatymuose.</string>
+</resources>

@@ -9,6 +9,8 @@ import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.data.local.DiscoverSelectionDataStore
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.data.local.SearchHistoryDataStore
+import com.nuvio.tv.data.local.VoiceSearchLanguageDataStore
+import com.nuvio.tv.data.local.VoiceSearchLanguages
 import com.nuvio.tv.data.mediaserver.ServerCatalog
 import com.nuvio.tv.domain.model.Addon
 import com.nuvio.tv.domain.model.CatalogDescriptor
@@ -38,12 +40,14 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
@@ -57,6 +61,7 @@ class SearchViewModel @Inject constructor(
     private val discoverSelectionDataStore: DiscoverSelectionDataStore,
     private val layoutPreferenceDataStore: LayoutPreferenceDataStore,
     private val searchHistoryDataStore: SearchHistoryDataStore,
+    private val voiceSearchLanguageDataStore: VoiceSearchLanguageDataStore,
     private val watchProgressRepository: com.nuvio.tv.domain.repository.WatchProgressRepository,
     private val watchedSeriesStateHolder: com.nuvio.tv.data.local.WatchedSeriesStateHolder,
     val posterOptions: com.nuvio.tv.ui.components.posteroptions.PosterOptionsController,
@@ -76,6 +81,18 @@ class SearchViewModel @Inject constructor(
     private val _watchedMovieIds = MutableStateFlow<Set<String>>(emptySet())
     val watchedMovieIds: StateFlow<Set<String>> = _watchedMovieIds.asStateFlow()
     val watchedSeriesIds: StateFlow<Set<String>> = watchedSeriesStateHolder.fullyWatchedSeriesIds
+
+    /** The languages picked for the mic, and the one it listens for next. */
+    val voiceSearchLanguages: StateFlow<VoiceSearchLanguages> = voiceSearchLanguageDataStore.languages
+        .stateIn(viewModelScope, SharingStarted.Eagerly, VoiceSearchLanguages())
+
+    fun cycleVoiceSearchLanguage() {
+        viewModelScope.launch { voiceSearchLanguageDataStore.cycleActive() }
+    }
+
+    fun setVoiceSearchLanguages(tags: List<String>) {
+        viewModelScope.launch { voiceSearchLanguageDataStore.setChosen(tags) }
+    }
 
     private val catalogsMap = linkedMapOf<String, CatalogRow>()
     private val catalogOrder = linkedSetOf<String>()

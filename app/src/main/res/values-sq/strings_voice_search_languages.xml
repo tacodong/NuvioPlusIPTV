@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_search_language_auto">Auto</string>
+    <string name="voice_search_language_device">Gjuha e pajisjes</string>
+    <string name="voice_search_languages_title">Gjuhët e kërkimit me zë</string>
+    <string name="voice_search_languages_subtitle">Zgjidhni gjuhët në të cilat kërkoni. Shtypni butonin pranë mikrofonit për të kaluar mes tyre, ose mbajeni të shtypur për të ndryshuar këtë listë.</string>
+    <string name="cd_voice_search_language">Gjuha e kërkimit me zë: %1$s</string>
+    <string name="voice_search_language_unsupported">Kjo pajisje nuk mund ta njohë %1$s. Zgjidhni një gjuhë tjetër ose shtojeni te cilësimet e zërit të pajisjes.</string>
+</resources>
