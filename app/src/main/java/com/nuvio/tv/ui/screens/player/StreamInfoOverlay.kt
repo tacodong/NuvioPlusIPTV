@@ -50,6 +50,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.nuvio.tv.R
+import com.nuvio.tv.ui.util.tryRequestFocus
 import com.nuvio.tv.ui.util.keepLtr
 import com.nuvio.tv.ui.util.languageCodeToName
 
@@ -87,7 +88,7 @@ fun StreamInfoOverlay(
                 else -> false
             }
             if (!isDirection || hudFocused || !hudButtonShown) return@onPreviewKeyEvent false
-            runCatching { hudFocusRequester.requestFocus() }.isSuccess
+            hudFocusRequester.tryRequestFocus()
         },
         dismissOnCenter = !hudButtonShown,
         contentPadding = PaddingValues(start = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xxxl, top = 36.dp, bottom = 36.dp)
@@ -123,11 +124,15 @@ private fun StreamInfoContent(data: StreamInfoData) {
         Spacer(modifier = Modifier.height(NuvioTheme.spacing.xs))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (!data.addonLogo.isNullOrBlank()) {
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
+                val context = LocalContext.current
+                val addonLogoRequest = remember(context, data.addonLogo) {
+                    ImageRequest.Builder(context)
                         .data(data.addonLogo)
                         .crossfade(true)
-                        .build(),
+                        .build()
+                }
+                AsyncImage(
+                    model = addonLogoRequest,
                     contentDescription = data.addonName,
                     modifier = Modifier
                         .size(36.dp)

@@ -34,8 +34,8 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalFocusManager
@@ -197,6 +197,7 @@ internal fun ModernHomeRowsList(
             .debounce(240L) // VERTICAL_PREFETCH_DEBOUNCE_MS
             .collectLatest { lastVisibleRowIndex ->
                 val constrained = MemoryBudget.isLowRamTier
+                com.nuvio.tv.RemoteMotion.awaitIdle()
                 withContext(Dispatchers.IO) {
                     for (rowOffset in 1..prefetchAheadRows) {
                         val row = latestCarouselRowsForImagePrefetch.value.list
@@ -249,6 +250,7 @@ internal fun ModernHomeRowsList(
             // Debounce: restarts on every new emission during rapid scroll.
             // Only fires when visible indices stabilize for 240ms.
             delay(240)
+            com.nuvio.tv.RemoteMotion.awaitIdle()
             val rows = latestCarouselRowsForLazy.value
             for (idx in firstVisible.coerceAtLeast(0)..(lastVisible + prefetchAheadForLazy)) {
                 val row = rows.list.getOrNull(idx) ?: continue
@@ -310,7 +312,11 @@ internal fun ModernHomeRowsList(
                 .padding(bottom = catalogBottomPadding)
                 .clipToBounds()
                 .focusRequester(contentFocusRequester)
-                .focusRestorer { focusRestorerRequester() }
+                .focusProperties {
+                    onEnter = {
+                        focusRestorerRequester().takeIf { it != FocusRequester.Default }?.requestFocus()
+                    }
+                }
                 .onPreviewKeyEvent { event ->
                     val firstRowKey = carouselRows.list.firstOrNull()?.key
                     val lastRowKey = carouselRows.list.lastOrNull()?.key

@@ -5,6 +5,8 @@ package com.nuvio.tv.livetv.mui
 import com.nuvio.tv.livetv.calendar.keepFocusIn
 import androidx.compose.ui.res.stringResource
 import com.nuvio.tv.R
+import com.nuvio.tv.ui.util.dpadVerticalFastScroll
+import com.nuvio.tv.ui.components.NuvioScrollDefaults
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
@@ -12,6 +14,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.filled.PlayArrow
@@ -96,6 +99,7 @@ import androidx.compose.material.icons.filled.Star
 import com.nuvio.tv.livetv.sports.EventArt
 import com.nuvio.tv.livetv.sports.SportsFeeds
 import com.nuvio.tv.livetv.sports.SportsImages
+import java.lang.ref.WeakReference
 import com.nuvio.tv.livetv.sports.SportsLeagueLogos
 import com.nuvio.tv.livetv.sports.SportsLogoResolver
 import com.nuvio.tv.livetv.sports.SportsLookPrefs
@@ -104,9 +108,8 @@ import com.nuvio.tv.livetv.sports.SportsRows
 import com.nuvio.tv.livetv.sports.SportsLogoImage
 import com.nuvio.tv.livetv.sports.SportsMatchMarks
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.IntState
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
@@ -122,10 +125,14 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import com.nuvio.tv.livetv.data.BackgroundWork
-import com.nuvio.tv.ui.screens.settings.MemoryBudget
+import com.nuvio.tv.core.image.PlaybackDecodeGate
+import kotlinx.coroutines.ensureActive
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -135,6 +142,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import kotlin.math.roundToInt
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -146,6 +154,7 @@ import com.nuvio.tv.livetv.sports.CHIP_MINE
 import com.nuvio.tv.livetv.sports.ChannelMatch
 import com.nuvio.tv.livetv.sports.GameState
 import com.nuvio.tv.livetv.sports.League
+import com.nuvio.tv.livetv.sports.Side
 import com.nuvio.tv.livetv.sports.Sport
 import com.nuvio.tv.livetv.sports.SportsCatalog
 import com.nuvio.tv.livetv.sports.SportsEvent
@@ -161,15 +170,23 @@ import com.nuvio.tv.livetv.sports.startLabel
 import com.nuvio.tv.livetv.sports.teamColor
 import com.nuvio.tv.livetv.ui.formatClock
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.drawLayer as drawRecorded
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.unit.IntSize
 
 // The card in design dp (the 1200 dp design width), so the screen scale (MuiScale) carries it to any TV or monitor with the
 // same proportions. Sized so five cards sit across and two rows of games fit under My Sports' top section (was 248 x 137).
 internal val CARD_W = 200.dp
 internal val CARD_H = 110.dp
-private val CARD_R = 15.dp
-private val CARD_GAP = 18.dp
+internal val CARD_R = 15.dp
+private val gameCardShape = RoundedCornerShape(CARD_R)
+internal val CARD_GAP = 18.dp
 /** League circle: 158 px at 1920 px wide. */
 private val LEAGUE_D = 99.dp
 
@@ -201,7 +218,7 @@ internal fun MuiSportsScreen(
     val returnEvent = remember { SportsLaunch.takeFocusEvent()?.also { ReturnCard.id = it } }
     val returnReplay = remember { SportsLaunch.takeLastReplay()?.takeIf { returnEvent != null } }
     val events by vm.events.collectAsStateWithLifecycle()
-    val known by vm.known.collectAsStateWithLifecycle()
+    val knownNow by vm.known.collectAsStateWithLifecycle()
     val matches by vm.matches.collectAsStateWithLifecycle()
     val follows by vm.follows.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -210,6 +227,8 @@ internal fun MuiSportsScreen(
     val loading by vm.loading.collectAsStateWithLifecycle()
     val problem by vm.problem.collectAsStateWithLifecycle()
     val raw by vm.pageData.collectAsStateWithLifecycle()
+    val profile by vm.profile.collectAsStateWithLifecycle()
+    val known = if (raw == null && knownNow.isEmpty()) LastShown.known(profile) else knownNow
 
     // The past days (back to DAYS_BACK) can be picked too, as in the classic look.
     var day by rememberSaveable { mutableIntStateOf(0) }
@@ -236,22 +255,31 @@ internal fun MuiSportsScreen(
     var moveLeague by remember { mutableStateOf<League?>(null) }
     var networkMenu by remember { mutableStateOf<com.nuvio.tv.livetv.sports.NetworkTile?>(null) }
     var networkPick by remember { mutableStateOf<com.nuvio.tv.livetv.sports.LeagueNetwork?>(null) }
-    var arrangeOpen by remember { mutableStateOf(false) }
-    // From Sports settings: "Arrange My Sports" opens its list, "Teams & leagues you follow" the follow page. The
-    // first visit (nothing followed, never set up) opens the follow page by itself, as the classic page did.
     LaunchedEffect(Unit) {
-        val arrange = SportsLaunch.takeOpenArrange()
-        val pick = SportsLaunch.takeOpenPicker()
-        if (arrange) arrangeOpen = true
-        else if (pick || vm.isFirstVisit()) { followTab = MuiFollowTab.TEAMS; followOpen = true }
+        if (vm.isFirstVisit()) { followTab = MuiFollowTab.TEAMS; followOpen = true }
     }
 
     val chip = chipSaved ?: if (follows.isEmpty) CHIP_ALL else CHIP_MINE
     val query = SportsPageQuery(day, chip, sportPick, null, leaguePick)
     LaunchedEffect(query) { vm.setPageQuery(query) }
-    val profile by vm.profile.collectAsStateWithLifecycle()
     // The view model keeps a few prepared pages; use this one, for this profile.
     val data = sportsPageFor(query, raw?.takeIf { it.profile == profile }?.let { it.pages[query] ?: it.current })
+        ?: if (raw == null) LastShown.page(query, profile) else null
+    androidx.compose.runtime.SideEffect { if (raw != null) LastShown.keep(known, data, profile) }
+
+    val pageFocus = remember { FocusRequester() }
+    var pageFocused by remember { mutableStateOf(false) }
+    val leftOn = rememberLeftOn { drawer?.id ?: if (pageFocused) ReturnCard.current.orEmpty() else null }
+    remember(leftOn) { leftOn.card.also { if (it != null && returnEvent == null) ReturnCard.id = it } }
+    LaunchedEffect(leftOn) {
+        if (leftOn.place == null || returnEvent != null) return@LaunchedEffect
+        // The card takes the highlight back once its row is there. Whatever has it by then keeps it.
+        if (leftOn.card != null) kotlinx.coroutines.withTimeoutOrNull(RETURN_WAIT_MS) {
+            androidx.compose.runtime.snapshotFlow { pageFocused }.first { it }
+        } else androidx.compose.runtime.withFrameNanos { }
+        if (ReturnCard.id == leftOn.card) ReturnCard.id = null
+        if (!pageFocused) runCatching { pageFocus.requestFocus() }
+    }
 
     DisposableEffect(Unit) {
         vm.repo.setViewing(true)
@@ -341,9 +369,9 @@ internal fun MuiSportsScreen(
     val openSidebar = com.nuvio.tv.LocalOpenSidebar.current
     val sidebarOpen = com.nuvio.tv.LocalSidebarExpanded.current
     val rowBack = rememberMuiRowBack()
-    BackHandler(enabled = !sidebarOpen && origin == null && drawer == null && !followOpen && !manageOpen && !arrangeOpen && tableTeam == null &&
+    BackHandler(enabled = !sidebarOpen && origin == null && drawer == null && !followOpen && !manageOpen && tableTeam == null &&
         moveSport == null && moveLeague == null && pillMenu == null && networkMenu == null && networkPick == null && ufcEvent == null && autoplayGame == null) {
-        // Like Home: first back to the start of the row you're in, then the side menu.
+        // All Events game rows leave Back to the sidebar. My Sports rows still register their own starting card.
         if (!rowBack()) openSidebar()
     }
 
@@ -381,6 +409,16 @@ internal fun MuiSportsScreen(
         }
     }
 
+    // With Game Autoplay on, OK plays and holding OK is the way to the game's page (channels, table, info).
+    // With it off, OK already opens the page, so holding OK keeps playing the game in the video window.
+    val okPlays = settings.gameAutoplay != com.nuvio.tv.livetv.sports.SportsAutoplayMode.OFF
+    fun holdGame(ev: SportsEvent, opener: FocusRequester) {
+        if (okPlays && ev.state == GameState.LIVE) {
+            gameOpener = opener
+            drawer = ev
+        } else holdPlay(ev)
+    }
+
     val sportsActive = remember(settings, follows) {
         val active = vm.repo.activeLeagues(settings, follows).filter { !it.guideOnly }.map { it.sport }.toSet()
         SportsCatalog.sportsOrder(settings).filter { it in active }
@@ -399,16 +437,16 @@ internal fun MuiSportsScreen(
         if (!showAll && chipSaved == CHIP_ALL && sportPick == null) { chipSaved = CHIP_MINE; leaguePick = null }
     }
 
-    // Capture the same app-level animation Home uses before Sports installs its
-    // short glide for chip bars, horizontal rows and other controls.
-    @Suppress("DEPRECATION")
-    val homeAnimation = LocalBringIntoViewSpec.current.scrollAnimationSpec
+    // Read the app setting before the shorter horizontal animation is installed.
+    val verticalAnimation = sportsVerticalAnimation(LocalBringIntoViewSpec.current, ModernPrefs.animationsOn && !settings.jumpBetweenCards)
+    val backdropPage = remember { BackdropPage() }
+    androidx.compose.runtime.CompositionLocalProvider(LocalCardsJump provides settings.jumpBetweenCards) {
     MuiTheme {
     MuiScrollSpec {
         MuiScale {
         // Design frame: the same start margin as Live TV, pills 27 from the top. Nothing is padded on the right
         // for the card rows: they run to the edge of the screen so you can see there is more to scroll to.
-        Column(Modifier.fillMaxSize().muiKeySound().muiScreenBackground().muiTopBarInset(reserveNavPill, 27.dp, 50.dp).padding(start = MuiMargin).muiHoldLeftStopsAtEdge()
+        Column(Modifier.fillMaxSize().muiKeySound().muiScreenBackground().onPlaced { backdropPage.place = it }.muiTopBarInset(reserveNavPill, 27.dp, 50.dp).padding(start = MuiMargin).muiHoldLeftStopsAtEdge()
             .onPreviewKeyEvent { e ->
                 // Play / Pause (as on the classic page): pauses or resumes what plays in the video window.
                 if (e.key == Key.MediaPlayPause || e.key == Key.MediaPlay || e.key == Key.MediaPause) {
@@ -440,13 +478,19 @@ internal fun MuiSportsScreen(
             }
             // While a drawer (or the follow list) is open nothing on the page behind can take focus, however focus got lost.
             .focusProperties { enter = { if (drawer != null || followOpen) FocusRequester.Cancel else FocusRequester.Default } }
+            .focusRequester(pageFocus).onFocusChanged { pageFocused = it.hasFocus }
             .focusGroup()) {
           // While a game's drawer is open the page behind it stays in place (and comes back as it was), seen
           // through a soft dark veil (see MuiMatchDrawer) so the drawer reads as the thing in front.
           Box(Modifier.fillMaxSize()) {
           Column(Modifier.fillMaxSize()) {
             // ---- top bar: it starts after the navigation pill's measured edge and runs to the right edge
-            Row(Modifier.fillMaxWidth().height(50.dp).muiNavPillInset(reserveNavPill, MuiMargin), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(50.dp).muiNavPillInset(reserveNavPill, MuiMargin)
+                .onPreviewKeyEvent { e ->
+                    e.key == Key.DirectionUp && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount > 0
+                },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 val barState = androidx.compose.foundation.lazy.rememberLazyListState()
                 // The pills fade out where they run past either edge, on the side that has more (no hard cut).
                 val barBefore by remember(barState) { androidx.compose.runtime.derivedStateOf { barState.canScrollBackward } }
@@ -514,7 +558,7 @@ internal fun MuiSportsScreen(
                     onMenu = { networkMenu = it }, onPick = { networkPick = it })
                 "ufc" -> {
                     val ufcEvents = remember(events, known) { (known + events).distinctBy { it.id } }
-                    val open = ufcEvent
+                    val open = ufcEvent?.let { latestCopy(it, known, events) }
                     if (open == null) MuiUfcPage(vm, ufcEvents, now, use24h, onOpen = { ufcEvent = it }, onWatch = { ev, m -> watch(ev, m) },
                         onPlayClip = { clip -> SportsLaunch.openedFromSports(clip.id); vm.playReplay(com.nuvio.tv.livetv.sports.SportsVideos.match(clip.asVideo()), eventId = null) { onOpenLive() } })
                     else MuiUfcEventPage(vm, open, use24h, onBack = { ufcEvent = null },
@@ -529,19 +573,20 @@ internal fun MuiSportsScreen(
                     if (chip != CHIP_MINE) DayPills(vm.repo, day, Modifier.padding(end = SIDE_PANEL_ROOM)) { day = it }
 
                     val d = data
+                    androidx.compose.runtime.CompositionLocalProvider(LocalReadSportsCards provides rememberSportsReader(), LocalPlainGameRows provides settings.plainGameRows, LocalBackdropPage provides backdropPage) {
                     when {
                         d == null -> Note(if (loading) stringResource(R.string.mui_loading_scores) else (problem ?: stringResource(R.string.mui_loading)))
-                        chip == CHIP_MINE -> MyRows(vm, d, follows, matches, now, use24h, settings.hideScores, homeAnimation, onOpen = { event, opener ->
+                        chip == CHIP_MINE -> MyRows(vm, d, follows, matches, now, use24h, settings.hideScores, verticalAnimation, onOpen = { event, opener ->
                                 gameOpener = opener
                                 openGame(event)
                             }, onFollow = { followTab = MuiFollowTab.TEAMS; followOpen = true },
                             // One video surface at a time: while a game page is open, its own window shows the video.
                             videoOn = settings.videoWindow && drawer == null, events = remember(known, events) { (known + events).distinctBy { it.id } },
                             onFullScreen = { com.nuvio.tv.livetv.ui.LiveTvFullscreen.request(); onOpenLive() },
-                            onHold = { ev -> holdPlay(ev) },
+                            onHold = { ev, opener -> holdGame(ev, opener) },
                             onLeague = { l -> chipSaved = CHIP_ALL; sportPick = l.sport.name; leaguePick = l.id },
                             onMoveLeague = { moveLeague = it })
-                        else -> Sections(d, matches, now, use24h, settings.hideScores, problem, homeAnimation,
+                        else -> Sections(d, matches, now, use24h, settings.hideScores, problem, verticalAnimation, okPlays = okPlays,
                             highlights = { l -> HighlightsRow(l) { clip -> SportsLaunch.openedFromSports(clip.id); vm.playReplay(com.nuvio.tv.livetv.sports.SportsVideos.match(clip.asVideo()), eventId = null) { onOpenLive() } } },
                             reminders = remember(follows) { follows.reminders.mapTo(HashSet()) { it.eventId } },
                             allEvents = events, dayRange = dayRange,
@@ -555,7 +600,8 @@ internal fun MuiSportsScreen(
                             pending = leagueLoading && !leagueWaitOver,
                             hasTable = leagueHasTable,
                             panel = { hl, m -> MuiSportsSidePanel(vm, hl, remember(known, events) { (known + events).distinctBy { it.id } }, matches, follows, now, use24h, settings.hideScores, settings.videoWindow && drawer == null, m) },
-                            onHold = { ev -> holdPlay(ev) })
+                            onHold = { ev, opener -> holdGame(ev, opener) })
+                    }
                     }
                 }
             }
@@ -563,6 +609,7 @@ internal fun MuiSportsScreen(
           }
         }
         }
+    }
     }
     }
 
@@ -677,7 +724,8 @@ internal fun MuiSportsScreen(
             onDismiss = { tableTeam = null },
         )
     }
-    drawer?.let { ev ->
+    drawer?.let { opened ->
+        val ev = latestCopy(opened, known, events)
         MuiGamePage(vm, ev, now, use24h, settings.hideScores,
             onClose = { drawer = null },
             onWatch = { m -> watch(ev, m) },
@@ -688,8 +736,11 @@ internal fun MuiSportsScreen(
             onWatchChannel = { ch -> vm.watchChannel(ch); onOpenLive() })
     }
     if (followOpen) MuiFollowPage(vm, followTab, reserveNavPill, onClose = { followOpen = false; vm.repo.markSetUp() })
-    if (arrangeOpen) com.nuvio.tv.livetv.sports.ArrangeDialog(follows, vm) { arrangeOpen = false }
 }
+
+/** An open game page keeps the game it was opened with: this is that game as it is now, when the lists still have it. */
+internal fun latestCopy(opened: SportsEvent, known: List<SportsEvent>, events: List<SportsEvent>): SportsEvent =
+    known.firstOrNull { it.id == opened.id } ?: events.firstOrNull { it.id == opened.id } ?: opened
 
 // ------------------------------------------------------------------ small pieces
 
@@ -733,28 +784,86 @@ private fun moveLeagueRow(vm: SportsViewModel, id: String, delta: Int) {
     }
 }
 
-/** Both masks need isolation from the background, but can share the same list-sized layer. */
-private fun Modifier.sportsFades(right: Boolean, bottom: Boolean): Modifier {
+/** On a flat Sports page, fading to its colour costs just the edge strips.
+ * A tinted backdrop (or a different host) still needs an isolated alpha mask. */
+private fun Modifier.sportsFades(right: Boolean, bottom: Boolean, background: Color? = null): Modifier {
     if (!right && !bottom) return this
-    return this.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
-        .drawWithCache {
-            val h = if (bottom) 44.dp.toPx().coerceAtMost(size.height) else 0f
-            val w = if (right) 56.dp.toPx().coerceAtMost(size.width) else 0f
-            val colors = listOf(Color.Black, Color.Transparent)
-            val below = if (h > 0f) Brush.verticalGradient(colors, startY = size.height - h, endY = size.height) else null
-            val end = if (w > 0f) Brush.horizontalGradient(colors, startX = size.width - w, endX = size.width) else null
-            onDrawWithContent {
-                drawContent()
-                if (end != null) drawRect(
-                    end, topLeft = androidx.compose.ui.geometry.Offset(size.width - w, 0f),
-                    size = androidx.compose.ui.geometry.Size(w, size.height), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
-                )
-                if (below != null) drawRect(
-                    below, topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - h),
-                    size = androidx.compose.ui.geometry.Size(size.width, h), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
-                )
-            }
+    val layer = if (background != null) this else graphicsLayer {
+        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+    }
+    val blend = if (background == null) BlendMode.DstIn else BlendMode.SrcOver
+    return layer.drawWithCache {
+        val h = if (bottom) 44.dp.toPx().coerceAtMost(size.height) else 0f
+        val w = if (right) 56.dp.toPx().coerceAtMost(size.width) else 0f
+        val colors = if (background == null) {
+            listOf(Color.Black, Color.Transparent)
+        } else {
+            listOf(background.copy(alpha = 0f), background)
         }
+        val below = if (h > 0f) Brush.verticalGradient(colors, startY = size.height - h, endY = size.height) else null
+        val end = if (w > 0f) Brush.horizontalGradient(colors, startX = size.width - w, endX = size.width) else null
+        onDrawWithContent {
+            drawContent()
+            if (end != null) drawRect(
+                end, topLeft = androidx.compose.ui.geometry.Offset(size.width - w, 0f),
+                size = androidx.compose.ui.geometry.Size(w, size.height), blendMode = blend,
+            )
+            if (below != null) drawRect(
+                below, topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - h),
+                size = androidx.compose.ui.geometry.Size(size.width, h), blendMode = blend,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Modifier.gameListFade(right: Boolean, bottom: Boolean = false): Modifier {
+    if (!right && !bottom) return this
+    val tint = if (Mui.backdropOn) Mui.tint else null
+    val page = LocalBackdropPage.current
+    return when {
+        tint == null -> sportsFades(right, bottom, background = if (Mui.backdropOn) Color.Black else Mui.Bg)
+        page == null -> sportsFades(right, bottom)
+        else -> fadeToBackdrop(tint, page, right, bottom)
+    }
+}
+
+/**
+ * The edges of a list on a tinted page: strips of the page's own background, painted once and laid over the list.
+ * It looks the same as masking the list, which painted all of it into a picture and then onto the page every frame.
+ */
+@Composable
+private fun Modifier.fadeToBackdrop(tint: Color, page: BackdropPage, right: Boolean, bottom: Boolean): Modifier {
+    // Where the list starts on the page, and how big the page is.
+    var spot by remember(page) { mutableStateOf<Pair<Offset, Size>?>(null) }
+    return onGloballyPositioned { list ->
+        page.place?.takeIf { it.isAttached }?.let {
+            spot = it.localPositionOf(list, Offset.Zero) to Size(it.size.width.toFloat(), it.size.height.toFloat())
+        }
+    }.drawWithCache {
+        val (at, whole) = spot ?: return@drawWithCache onDrawWithContent { drawContent() }
+        val coat = BackdropCoat(tint, whole)
+        val wide = size.width.roundToInt()
+        val tall = size.height.roundToInt()
+        val clearToFull = listOf(Color.Transparent, Color.Black)
+        val w = if (right) 56.dp.toPx().coerceAtMost(size.width) else 0f
+        val h = if (bottom) 44.dp.toPx().coerceAtMost(size.height) else 0f
+        val fromX = wide - kotlin.math.ceil(w).toInt()
+        val fromY = tall - kotlin.math.ceil(h).toInt()
+        val end = if (w <= 0f) null else obtainGraphicsLayer().keep(this, IntSize(wide - fromX, tall)) {
+            translate(-(at.x + fromX), -at.y) { coat.paint(this) }
+            drawRect(Brush.horizontalGradient(clearToFull, startX = this.size.width - w, endX = this.size.width), blendMode = BlendMode.DstIn)
+        }
+        val below = if (h <= 0f) null else obtainGraphicsLayer().keep(this, IntSize(wide, tall - fromY)) {
+            translate(-at.x, -(at.y + fromY)) { coat.paint(this) }
+            drawRect(Brush.verticalGradient(clearToFull, startY = this.size.height - h, endY = this.size.height), blendMode = BlendMode.DstIn)
+        }
+        onDrawWithContent {
+            drawContent()
+            if (end != null) translate(fromX.toFloat(), 0f) { drawRecorded(end) }
+            if (below != null) translate(0f, fromY.toFloat()) { drawRecorded(below) }
+        }
+    }
 }
 
 internal fun Modifier.rightEdgeFade(): Modifier = sportsFades(right = true, bottom = false)
@@ -1043,7 +1152,7 @@ private fun LeagueTile(l: League, modifier: Modifier = Modifier, onClick: () -> 
 }
 
 /** Room to the left of the rows for a card's focus glow: the lists are widened by this much and padded back. */
-private val GLOW_ROOM = 28.dp
+internal val GLOW_ROOM = 28.dp
 private val ROW_END = PaddingValues(start = GLOW_ROOM, end = 48.dp, top = 8.dp, bottom = 8.dp)
 
 /**
@@ -1073,6 +1182,19 @@ private fun Modifier.fadeOffLeft(state: androidx.compose.foundation.lazy.LazyLis
 
 /** Fading arrows in the space left of a row, one to three, for the games off to the left (Left goes back to them). */
 @Composable
+private fun EarlierGamesArrows(cursor: GameStripCursor) {
+    // Read here, so only the arrows recompose as the cursor leaves the start.
+    val n by remember(cursor) { androidx.compose.runtime.derivedStateOf { cursor.index.coerceIn(0, 3) } }
+    if (n <= 0) return
+    Box(Modifier.offset(x = -GLOW_ROOM).padding(top = 8.dp).width(GLOW_ROOM).height(CARD_H)) {
+        listOf(0.3f, 0.6f, 1f).takeLast(n).forEachIndexed { k, a ->
+            Icon(Icons.Filled.ChevronLeft, null, tint = Mui.Text.copy(alpha = a),
+                modifier = Modifier.align(Alignment.CenterStart).offset(x = (2 + 6 * k).dp).size(16.dp))
+        }
+    }
+}
+
+@Composable
 private fun EarlierGamesArrows(state: androidx.compose.foundation.lazy.LazyListState) {
     val halfCard = with(androidx.compose.ui.platform.LocalDensity.current) { (CARD_W / 2).roundToPx() }
     val earlier by remember(state) {
@@ -1088,6 +1210,31 @@ private fun EarlierGamesArrows(state: androidx.compose.foundation.lazy.LazyListS
                 modifier = Modifier.align(Alignment.CenterStart).offset(x = (2 + 6 * k).dp).size(16.dp))
         }
     }
+}
+
+/** The one-canvas rows draw the match cards; plain rows, right-to-left and screen readers keep the card-by-card list. */
+@Composable
+private fun useGameStrip(): Boolean {
+    return !LocalPlainGameRows.current && !LocalReadSportsCards.current &&
+        androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Ltr
+}
+
+/** A row's cursor, moved to the game the person came back from. */
+@Composable
+private fun rememberGameStripCursor(key: String, events: List<SportsEvent>, start: Int): GameStripCursor {
+    val cursor = androidx.compose.runtime.saveable.rememberSaveable(key, saver = GameStripCursor.Saver) {
+        GameStripCursor(start, events.getOrNull(start)?.id)
+    }
+    ReturnCard.id?.let { target ->
+        remember(target, events) {
+            val i = events.indexOfFirst { it.id == target }
+            if (i >= 0) {
+                cursor.index = i
+                cursor.id = target
+            }
+        }
+    }
+    return cursor
 }
 
 /** The row's last result beside its name ("PIT 24 – 17 CLE"; with scores hidden, only the teams). Not focusable. */
@@ -1122,7 +1269,7 @@ private fun Sections(
     use24h: Boolean,
     hideScores: Boolean,
     problem: String?,
-    homeAnimation: AnimationSpec<Float>,
+    verticalAnimation: AnimationSpec<Float>,
     reminders: Set<String>,
     allEvents: List<SportsEvent>,
     dayRange: Pair<Long, Long>,
@@ -1138,8 +1285,10 @@ private fun Sections(
     hasTable: Boolean = false,
     /** The panel on the right (boards 35–37), given the highlighted game. */
     panel: (@Composable (SportsEvent?, Modifier) -> Unit)? = null,
-    /** Hold OK on a game card: plays it in the video window. */
-    onHold: ((SportsEvent) -> Unit)? = null,
+    /** Hold OK on a game card (see holdGame). */
+    onHold: ((SportsEvent, FocusRequester) -> Unit)? = null,
+    /** OK on a live game plays it (Game Autoplay), which changes what the hint line says. */
+    okPlays: Boolean = true,
 ) {
     val leagueObj = d.league?.let { SportsCatalog.league(it) }
     val spotId = remember { mutableStateOf<String?>(null) }
@@ -1168,54 +1317,45 @@ private fun Sections(
         stringResource(R.string.mui_upcoming_events) to keep(s.upcoming).filter { !it.hasTime || it.startMs >= now - 3 * 3_600_000L }.sortedBy { it.startMs },
         stringResource(R.string.mui_finished) to keep(s.finished),
     ).filter { it.second.isNotEmpty() }
-    // Read-ahead (bounded): the first cards of each row get their crests, shadows and ghosts from the files already on the
-    // device into memory, so the cards you scroll to are ready instead of loading in (see readAheadCards).
-    val readCtx = androidx.compose.ui.platform.LocalContext.current
-    val readDensity = androidx.compose.ui.platform.LocalDensity.current
-    val constrained = MemoryBudget.isLowRamTier
-    val readAhead = remember(groups, constrained) {
-        val perRow = if (constrained) 2 else READ_AHEAD_PER_ROW
-        groups.asSequence().flatMap { it.second.asSequence().take(perRow) }
-            .distinctBy { it.id }.take(READ_AHEAD_CARDS).toList()
-    }
-    LaunchedEffect(readAhead.map { it.id }) {
-        val style = CardStyles.current
-        val crestPx = with(readDensity) { (CARD_H * CardLook.cfg(style).crest.toFloat()).roundToPx() }
-        delay(400)
-        if (constrained) {
-            BackgroundWork.prefetchArtworkWhenIdle {
-                readAheadCards(readCtx, readAhead, crestPx, CardStyles.hasGhost(style))
-            }
-        } else {
-            readAheadCards(readCtx, readAhead, crestPx, CardStyles.hasGhost(style))
-        }
-    }
     val circles = d.allSport == Sport.FOOTBALL.name
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val listState = rememberSportsColumnState()
+    val headerCount = if (leagueObj != null || (circles && d.sportLeagues.isNotEmpty())) 1 else 0
+    val plainRows = LocalPlainGameRows.current
+    val artwork = rememberSportsArtwork(listState, groups to plainRows, headerCount) { index, positions ->
+        if (plainRows) emptyList()
+        else groups.getOrNull(index - headerCount)?.let { (title, events) ->
+            positions.window("h:$title", events, 0)
+        }.orEmpty()
+    }
     // Coming back from a video opened from a card: bring that card's row into view so it can take the highlight.
     LaunchedEffect(groups.isNotEmpty()) {
         val id = ReturnCard.id ?: return@LaunchedEffect
         val gi = groups.indexOfFirst { g -> g.second.any { it.id == id } }
-        if (gi >= 0) listState.scrollToItem(gi + (if (leagueObj != null) 1 else 0) + (if (leagueObj == null && circles && d.sportLeagues.isNotEmpty()) 1 else 0))
+        if (gi >= 0) listState.scrollToItem(gi + headerCount)
     }
     val dateFmt = remember { SimpleDateFormat("EEEE d MMMM", Locale.getDefault()) }
-    val cardDate = remember { SimpleDateFormat("EEE d MMM", Locale.getDefault()) }
+    val dates = rememberCardDates(now)
     // Board 35: the games on the left, the panel for the highlighted game on the right, and the hint line under both.
     Column(Modifier.fillMaxSize()) {
     Row(Modifier.weight(1f).fillMaxWidth()) {
     Box(Modifier.weight(1f).fillMaxHeight()) {
+    CardShelfRoom(artwork.shelf, listState)
     SportsColumn(
-        Modifier.fillMaxSize().glowRoom().sportsFades(right = panel != null, bottom = listState.canScrollForward),
+        Modifier.fillMaxSize().glowRoom().gameListFade(right = panel != null, bottom = listState.canScrollForward),
         state = listState,
-        homeAnimation = homeAnimation,
+        verticalAnimation = verticalAnimation,
         gamesOnly = true,
         verticalArrangement = Arrangement.spacedBy(18.dp),
         contentPadding = PaddingValues(start = GLOW_ROOM, bottom = 60.dp),
     ) {
-        if (leagueObj != null) item(key = "league-head") { LeagueHeader(leagueObj, if (hasTable) onTable else null) }
+        if (leagueObj != null) item(key = "league-head") {
+            Box(if (hasTable) Modifier.landingGroup("league-head") else Modifier) {
+                LeagueHeader(leagueObj, if (hasTable) onTable else null)
+            }
+        }
         if (leagueObj == null && circles && d.sportLeagues.isNotEmpty()) item(key = "league-circles") {
             MuiRowScroll {
-            LazyRow(Modifier.glowRoom().muiRememberFocus().keepFocusIn(right = true).muiBackRow(), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = ROW_END) {
+            LazyRow(Modifier.landingGroup("league-circles").glowRoom().muiRememberFocus().keepFocusIn(right = true).muiBackRow(), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = ROW_END) {
                 items(d.sportLeagues.take(7), key = { it.id }) { l -> LeagueBubble(l, l.name, LEAGUE_D, Modifier.width(136.dp)) { onLeague(l) } }
                 item { LeagueBubble(null, stringResource(R.string.mui_see_all), LEAGUE_D, Modifier.width(136.dp).stopAtSportsRowEnd(true), icon = Icons.Filled.ChevronRight, onClick = onSeeAll) }
             }
@@ -1235,31 +1375,40 @@ private fun Sections(
         } else if (groups.isEmpty()) item(key = "none") {
             Note(problem ?: if (leagueObj != null) "No ${leagueObj.name} matches" else stringResource(R.string.mui_nothing_on_this_day))
         }
-        groups.forEach { (title, list) ->
-            item(key = "h:$title", contentType = SportsGameRow) {
-                Column {
+        groups.forEachIndexed { rowIndex, (title, list) ->
+            val rowKey = "h:$title"
+            item(key = rowKey, contentType = SportsGameRow) {
+                Column(Modifier.graphicsLayer { }) {
                     SectionTitle(title)
                     Spacer(Modifier.height(10.dp))
                     val rowState = rememberLazyListState(
-                        prefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = VISIBLE_GAME_CARDS) },
+                        prefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = SPORTS_NESTED_PREFETCH) },
                     )
-                    val artwork = rememberRowArtwork(listState, rowState)
+                    val details = artwork.rowDetails(listState, rowKey, rowState)
                     ReturnCard.id?.let { target ->
                         LaunchedEffect(target) {
                             val i = list.indexOfFirst { it.id == target }
                             if (i >= 0 && ReturnCard.id == target) rowState.scrollToItem(i)
                         }
                     }
-                    GameRowScroll { pad ->
-                    LazyRow(Modifier.glowRoom().sportsGameRowFocus().muiBackRow(), state = rowState, horizontalArrangement = Arrangement.spacedBy(CARD_GAP), contentPadding = pad) {
-                        itemsIndexed(list, key = { _, ev -> ev.id }) { i, ev ->
-                            val opener = remember { FocusRequester() }
-                            ReturnFocusTo(ev.id, opener)
-                            MuiMatchCard(ev, now, use24h, hideScores, channelNameOf(matches, ev), moreChannels = moreChannelsOf(matches, ev),
-                                showArt = artwork.cardArtReady(i), modifier = Modifier.width(CARD_W).stopAtSportsRowEnd(i == list.lastIndex).onFocusChanged { if (it.hasFocus) spotId.value = ev.id }, reminded = ev.id in reminders,
-                                requester = opener, onLong = onHold?.let { h -> { h(ev) } }) { onOpen(ev, opener) }
-                        }
-                    }
+                    if (useGameStrip()) {
+                        val cursor = rememberGameStripCursor(rowKey, list, 0)
+                        val opener = remember { FocusRequester() }
+                        RegisterLanding(rowKey, opener)
+                        ReturnCard.id?.let { target -> if (list.any { it.id == target }) ReturnFocusTo(target, opener) }
+                        MuiGameStrip(rowKey, list, cursor, opener, dates, use24h, hideScores, matches, reminders, null, artwork,
+                            modifier = Modifier.glowRoom().trackSportsRow(rowKey).muiBackRow {
+                                if (cursor.index == 0) false else { cursor.index = 0; cursor.id = list.firstOrNull()?.id; true }
+                            }.onFocusChanged { ReturnCard.focus(rowKey, it.hasFocus) { cursor.id } },
+                            hideEarlier = false, onFocused = { spotId.value = it.id }, onHold = onHold, onOpen = onOpen)
+                    } else SportsEventRow(list, rowState, rowKey, startOnLeading = rowIndex == 0 && headerCount == 0, modifier = Modifier.muiBackRow()) { ev, opener, i ->
+                        ReturnFocusTo(ev.id, opener)
+                        MuiMatchCard(ev, dates, use24h, hideScores, channelNameOf(matches, ev), rowArtwork = artwork, moreChannels = moreChannelsOf(matches, ev),
+                            showArt = visibleCardArtwork(rowState, i), rowDetails = details, modifier = Modifier.width(CARD_W).stopAtSportsRowEnd(i == list.lastIndex).onFocusChanged {
+                                if (it.hasFocus) spotId.value = ev.id
+                                ReturnCard.focus(ev.id, it.hasFocus) { ev.id }
+                            }, reminded = ev.id in reminders,
+                            requester = opener, onLong = onHold?.let { h -> { h(ev, opener) } }) { onOpen(ev, opener) }
                     }
                 }
             }
@@ -1267,10 +1416,10 @@ private fun Sections(
         // A sport or league page also carries its highlights and recaps: the picked league's, or the sport's busiest one.
         if (leagueObj != null || pickedSport != null) item(key = "highlights") {
             val rowLeague = leagueObj ?: allEvents.firstOrNull { e -> SportsCatalog.league(e.leagueId)?.sport == pickedSport }?.let { SportsCatalog.league(it.leagueId) }
-            highlights(rowLeague)
+            Box(Modifier.landingGroup("highlights")) { highlights(rowLeague) }
         }
         if (leagueObj == null && !circles && d.sportLeagues.isNotEmpty()) item(key = "leagues") {
-            Column {
+            Column(Modifier.landingGroup("leagues")) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 48.dp)) {
                     SectionTitle(stringResource(R.string.mui_leagues), Modifier.weight(1f))
                     MuiPill(stringResource(R.string.mui_all_leagues), false, height = 40.dp, onClick = onSeeAll)
@@ -1289,15 +1438,52 @@ private fun Sections(
     }
     if (panel != null) {
         Spacer(Modifier.width(20.dp))
-        SportsHighlight(spotId) { id ->
+        SportsHighlight(spotId, listState) { id ->
             val highlighted = id?.let { groups.firstNotNullOfOrNull { group -> group.second.firstOrNull { it.id == id } } }
                 ?: groups.firstOrNull()?.second?.firstOrNull()
             panel(highlighted, Modifier.width(SIDE_PANEL_W).fillMaxHeight().padding(end = 40.dp, top = 4.dp))
         }
     }
     }
-    if (panel != null) MuiText(stringResource(R.string.msp_sections_hint), size = 13, color = Mui.Dim, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
+    if (panel != null) SportsHighlight(spotId, listState) { id ->
+        val game = id?.let { groups.firstNotNullOfOrNull { group -> group.second.firstOrNull { it.id == id } } }
+            ?: groups.firstOrNull()?.second?.firstOrNull()
+        val hint = when {
+            game?.state == GameState.POST -> null
+            okPlays && game?.state == GameState.LIVE -> R.string.msp_sections_hint_ok_plays
+            else -> R.string.msp_sections_hint
+        }
+        MuiText(if (hint == null) " " else stringResource(hint), size = 13, color = Mui.Dim,
+            modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
     }
+    }
+}
+
+// Share one local day and date formatter across a page instead of creating
+// calendars during focus search each time a row scrolls back into view.
+@Composable
+private fun rememberCardDates(now: Long): SportsCardDates {
+    val zone = TimeZone.getDefault()
+    val locale = Locale.getDefault()
+    val localDay = (now + zone.getOffset(now)) / 86_400_000L
+    return remember(localDay, zone.id, locale) { SportsCardDates(now, zone, locale) }
+}
+
+internal class SportsCardDates(now: Long, zone: TimeZone, locale: Locale) {
+    private val today = Calendar.getInstance(zone, locale).run {
+        timeInMillis = now
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+        val start = timeInMillis
+        add(Calendar.DAY_OF_MONTH, 1)
+        start until timeInMillis
+    }
+    private val format = SimpleDateFormat("EEE d MMM", locale).apply { timeZone = zone }
+
+    fun label(start: Long, always: Boolean): String? =
+        if (always || start !in today) format.format(Date(start)) else null
 }
 
 private fun isMidnight(ms: Long): Boolean {
@@ -1305,35 +1491,42 @@ private fun isMidnight(ms: Long): Boolean {
     return c.get(java.util.Calendar.HOUR_OF_DAY) == 0 && c.get(java.util.Calendar.MINUTE) == 0
 }
 
-// At design width the row shows five full cards plus the two edges.
-private const val VISIBLE_GAME_CARDS = 7
+// Let LazyColumn use idle frame time to prepare the same five games as the logo read-ahead.
+private const val SPORTS_NESTED_PREFETCH = 5
 
-/** New rows are immediately focusable. Fill their art one card per frame once vertical
- * movement stops. Never take images back from a row that's already on screen. */
+/** Wait for a landing only for expensive decoration. Never take details away mid-scroll. */
 @Composable
-private fun rememberRowArtwork(column: LazyListState, row: LazyListState): IntState? {
-    if (remember(column) { column.layoutInfo.visibleItemsInfo.isEmpty() }) return null
-    val limit = remember(row) { mutableIntStateOf(0) }
-    LaunchedEffect(column, row) {
-        // Focus search can compose a row just before scrolling starts.
-        withFrameNanos { }
-        snapshotFlow { column.isScrollInProgress }.first { !it }
-        val start = row.firstVisibleItemIndex
-        repeat(VISIBLE_GAME_CARDS) { i ->
-            if (column.isScrollInProgress) snapshotFlow { column.isScrollInProgress }.first { !it }
-            limit.intValue = start + i + 1
-            withFrameNanos { }
-        }
-        limit.intValue = Int.MAX_VALUE
+private fun SportsArtworkPositions.rowDetails(column: LazyListState, rowKey: String, row: LazyListState): State<Boolean>? {
+    DisposableEffect(this, rowKey, row) {
+        onDispose { save(rowKey, row.firstVisibleItemIndex) }
     }
-    return limit
+    if (remember(column) { column.layoutInfo.visibleItemsInfo.isEmpty() }) return null
+    return produceState(false, column, rowKey) {
+        // A held scroll briefly reports idle while it hands off to focus alignment.
+        // Confirm the landing across frames, then decorate the top row first.
+        fun slot() = if (column.isScrollInProgress) -1
+            else column.layoutInfo.visibleItemsInfo.indexOfFirst { it.key == rowKey }
+        do {
+            val position = snapshotFlow { slot() }.first { it >= 0 }
+            repeat(2 + position.coerceAtMost(2)) { withFrameNanos { } }
+        } while (slot() < 0)
+        value = true
+    }
 }
 
+// The glow margin keeps the previous game composed for Left. Its focus target
+// must stay, but the fully faded card and prefetched cards need no images.
 @Composable
-private fun IntState?.cardArtReady(index: Int): State<Boolean>? {
-    val limit = this ?: return null
-    return remember(index, limit) { derivedStateOf { index < limit.intValue } }
-}
+private fun visibleCardArtwork(row: LazyListState, index: Int): State<Boolean> =
+    remember(row, index) {
+        derivedStateOf {
+            row.layoutInfo.let { layout ->
+                layout.visibleItemsInfo.any {
+                    it.index == index && it.offset + it.size > 0 && it.offset < layout.viewportEndOffset
+                }
+            }
+        }
+    }
 
 private object SportsGameRow
 
@@ -1346,14 +1539,34 @@ internal fun Modifier.sportsGameRowFocus(fallback: FocusRequester? = null): Modi
 internal fun Modifier.stopAtSportsRowEnd(last: Boolean): Modifier =
     if (!last) this else onPreviewKeyEvent { it.key == Key.DirectionRight }
 
+/** Enough to put the next game's panel together a part at a time (see [MuiMySpotlight]). */
+private const val PANEL_READY_MS = 120L
+
 /** Settle once for the whole banner or panel, before looking up art, scorers or standings. */
 @Composable
-internal fun SportsHighlight(selection: State<String?>, content: @Composable (String?) -> Unit) {
+internal fun SportsHighlight(
+    selection: State<String?>,
+    column: LazyListState? = null,
+    /** Given the next selection [PANEL_READY_MS] before [content] is, for a panel that is put together ahead. */
+    coming: MutableState<String?>? = null,
+    content: @Composable (String?) -> Unit,
+) {
     var displayed by remember(selection) { mutableStateOf(selection.value) }
-    LaunchedEffect(selection) {
-        androidx.compose.runtime.snapshotFlow { selection.value }.collectLatest { id ->
+    LaunchedEffect(selection, column) {
+        snapshotFlow { selection.value }.collectLatest { id ->
             if (id != displayed) {
-                delay(com.nuvio.tv.livetv.sports.ROW_PREVIEW_DELAY_MS)
+                val wait = com.nuvio.tv.livetv.sports.ROW_PREVIEW_DELAY_MS
+                if (coming == null) delay(wait) else {
+                    delay(wait - PANEL_READY_MS)
+                    coming.value = id
+                    delay(PANEL_READY_MS)
+                }
+                // Held scrolling leaves focus on the first game until release.
+                // Let the landing select its game before committing a preview.
+                if (column != null && column.isScrollInProgress) {
+                    snapshotFlow { !column.isScrollInProgress }.first { it }
+                    withFrameNanos { }
+                }
                 if (selection.value == id) displayed = id
             }
         }
@@ -1361,7 +1574,135 @@ internal fun SportsHighlight(selection: State<String?>, content: @Composable (St
     content(displayed)
 }
 
-/** Home's focus-driven vertical glide, with the measured heading as the anchor.
+/** A held key can outrun layout and send focus to the header with several rows
+ * still above the viewport. Drop excess repeats instead of scheduling moves. */
+internal class SportsVerticalRepeat {
+    companion object {
+        const val MAX_REPEAT_AGE_MS = 90L
+        private const val MOVE_INTERVAL_MS = 170L
+    }
+
+    private var lastMove = 0L
+    private var direction = 0
+
+    fun consume(code: Int, repeat: Boolean, eventTime: Long, now: Long): Boolean {
+        if (repeat && now - eventTime > MAX_REPEAT_AGE_MS) return true
+        if (repeat && direction == code && eventTime - lastMove < MOVE_INTERVAL_MS) return true
+        direction = code
+        lastMove = eventTime
+        return false
+    }
+}
+
+// Like Modern Home, Down advances past a cropped row. Up may land on it
+// while more than half of it is still visible.
+internal fun sportsHoldTarget(
+    direction: Int,
+    atBottom: Boolean,
+    topOffset: Int,
+    topSize: Int,
+    firstUnclipped: Int,
+    lastVisible: Int,
+): Int = when {
+    direction > 0 && atBottom -> lastVisible
+    direction < 0 && topOffset > -topSize / 2 -> 0
+    firstUnclipped >= 0 -> firstUnclipped
+    else -> 0
+}
+
+@Suppress("DEPRECATION")
+private val sportsRowSpring = NuvioScrollDefaults.smoothScrollSpec.scrollAnimationSpec
+
+@Suppress("DEPRECATION")
+internal fun sportsVerticalAnimation(appScroll: BringIntoViewSpec, animated: Boolean = true): AnimationSpec<Float> =
+    if (animated) appScroll.scrollAnimationSpec else snap()
+
+// A drag skips whole game rows. Only the leading card in each composed row
+// is a landing target. Earlier games can still be reached with Left.
+internal class SportsLanding(private val scope: kotlinx.coroutines.CoroutineScope) {
+    var focusedRow: String? = null
+    val targets = mutableMapOf<Any, FocusRequester>()
+    val dragging = mutableStateOf(false)
+
+    fun land(state: LazyListState, direction: Int): String? {
+        val info = state.layoutInfo
+        val visible = info.visibleItemsInfo.filter {
+            it.offset + it.size > 0 && it.offset < info.viewportEndOffset && it.key in targets
+        }
+        if (visible.isEmpty()) return null
+        val top = visible.first()
+        val target = visible[sportsHoldTarget(
+            direction, !state.canScrollForward, top.offset, top.size,
+            visible.indexOfFirst { it.offset >= 0 }, visible.lastIndex,
+        )]
+        for (row in listOf(target) + visible.filterNot { it.index == target.index }) {
+            val sameRow = focusedRow == row.key
+            if (targets[row.key]?.requestFocus() != true) continue
+            // A short hold can end on the very same card. No focus change
+            // means no automatic bring-into-view to finish aligning the row.
+            if (sameRow && row.offset != 0 && row.size <= info.viewportSize.height) {
+                scope.launch {
+                    withFrameNanos { }
+                    if (!dragging.value && !state.isScrollInProgress && focusedRow == row.key) {
+                        val current = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == row.key }
+                        if (current != null) state.animateScrollBy(current.offset.toFloat(), sportsRowSpring)
+                    }
+                }
+            }
+            return row.key.toString()
+        }
+        return null
+    }
+}
+
+internal val LocalSportsLanding = androidx.compose.runtime.staticCompositionLocalOf<SportsLanding?> { null }
+
+@Composable
+private fun RegisterLanding(key: String, target: FocusRequester) {
+    val landing = LocalSportsLanding.current ?: return
+    DisposableEffect(landing, key, target) {
+        landing.targets[key] = target
+        onDispose { if (landing.targets[key] === target) landing.targets.remove(key) }
+    }
+}
+
+@Composable
+private fun RegisterGame(key: String, state: LazyListState, index: Int, target: FocusRequester) {
+    val leading by remember(state, index) { derivedStateOf { index == state.firstVisibleItemIndex } }
+    if (leading) RegisterLanding(key, target)
+}
+
+@Composable
+private fun Modifier.trackSportsRow(key: String): Modifier {
+    val landing = LocalSportsLanding.current ?: return this
+    return onFocusChanged {
+        if (it.hasFocus) landing.focusedRow = key
+        else if (landing.focusedRow == key) landing.focusedRow = null
+    }
+}
+
+@Composable
+private fun Modifier.landingGroup(key: String): Modifier {
+    val target = remember { FocusRequester() }
+    RegisterLanding(key, target)
+    return trackSportsRow(key).focusRequester(target).focusGroup()
+}
+
+/**
+ * The rows above and below the screen stay ready, so moving up or down shows a finished row instead of building one. Two
+ * screens each way: turning round, the list only starts on the rows further back after the press that needs them, and with
+ * one screen every second press up built its row while it came into view. TVs short on memory keep one.
+ */
+@Composable
+private fun rememberSportsColumnState(): LazyListState {
+    val window = remember {
+        val screens = if (com.nuvio.tv.ui.screens.settings.MemoryBudget.isLowRamTier) 1f else 2f
+        androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(aheadFraction = screens, behindFraction = screens)
+    }
+    return rememberLazyListState(cacheWindow = window)
+}
+
+/** Home's focus-driven vertical scrolling, with the measured heading as the anchor.
  * Card positions vary with the title, result pill and font size. A second scroll
  * from onFocusChanged would race this one and leave the previous row peeking in.
  */
@@ -1370,18 +1711,17 @@ internal fun SportsColumn(
     modifier: Modifier,
     state: LazyListState,
     contentPadding: PaddingValues,
-    homeAnimation: AnimationSpec<Float>,
+    verticalAnimation: AnimationSpec<Float>,
     verticalArrangement: Arrangement.Vertical = Arrangement.Top,
     gamesOnly: Boolean = false,
     content: LazyListScope.() -> Unit,
 ) {
     val fallback = LocalBringIntoViewSpec.current
-    val animated = ModernPrefs.animationsOn
-    val spec = remember(state, fallback, homeAnimation, gamesOnly, animated) {
+    val spec = remember(state, fallback, verticalAnimation, gamesOnly) {
         @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
         object : BringIntoViewSpec {
             override val scrollAnimationSpec: AnimationSpec<Float> =
-                if (animated) homeAnimation else snap()
+                verticalAnimation
 
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
                 val center = offset + size / 2f
@@ -1397,24 +1737,55 @@ internal fun SportsColumn(
             }
         }
     }
-    CompositionLocalProvider(LocalBringIntoViewSpec provides spec) {
-        LazyColumn(modifier, state, contentPadding, verticalArrangement = verticalArrangement, content = content)
+    val scope = rememberCoroutineScope()
+    val landing = remember(state, scope) { SportsLanding(scope) }
+    val drag = verticalAnimation === sportsRowSpring
+    CompositionLocalProvider(
+        LocalBringIntoViewSpec provides spec,
+        LocalSportsLanding provides if (drag) landing else null,
+    ) {
+        val repeats = remember(state) { SportsVerticalRepeat() }
+        val paced = modifier.onPreviewKeyEvent { e ->
+            if (e.type != KeyEventType.KeyDown || (e.key != Key.DirectionUp && e.key != Key.DirectionDown)) {
+                return@onPreviewKeyEvent false
+            }
+            val key = e.nativeKeyEvent
+            val now = android.os.SystemClock.uptimeMillis()
+            if (drag) key.repeatCount > 0 && now - key.eventTime > SportsVerticalRepeat.MAX_REPEAT_AGE_MS
+            else repeats.consume(key.keyCode, key.repeatCount > 0, key.eventTime, now)
+        }.then(if (drag) Modifier.dpadVerticalFastScroll(
+            scrollableState = state,
+            // Inherit Home's fast-scroll speed and stop as soon as the last row fits.
+            shouldHaltForward = {
+                val info = state.layoutInfo
+                val last = info.visibleItemsInfo.lastOrNull()
+                last != null && last.index == info.totalItemsCount - 1 &&
+                    last.offset + last.size <= info.viewportEndOffset
+            },
+            throttleHorizontalRepeats = false,
+            onFastScrollingChanged = { landing.dragging.value = it },
+            resolveVerticalLanding = { landing.land(state, it) },
+        ) else Modifier)
+        LazyColumn(paced, state, contentPadding, verticalArrangement = verticalArrangement, content = content)
     }
 }
 
-/** Full screen is above the second card. Enter on the first card until the row has a saved focus. */
+/** Enter from Today or Full screen on the leading card until the row has a saved focus. */
 @Composable
-internal fun LiveTodayRow(
+internal fun SportsEventRow(
     events: List<SportsEvent>,
-    state: LazyListState = rememberLazyListState(),
-    card: @Composable (SportsEvent, FocusRequester) -> Unit,
+    state: LazyListState,
+    rowKey: String,
+    startOnLeading: Boolean,
+    modifier: Modifier = Modifier,
+    card: @Composable (SportsEvent, FocusRequester, Int) -> Unit,
 ) {
     // Restore on the LazyRow itself, inside the side-key group. Restoring the
     // outer group would always choose its one child and lose the saved card.
-    val first = remember { FocusRequester() }
+    val first = if (startOnLeading) remember { FocusRequester() } else null
     GameRowScroll { pad ->
         LazyRow(
-            Modifier.glowRoom().sportsGameRowFocus(first).muiBackRow(),
+            modifier.glowRoom().trackSportsRow(rowKey).sportsGameRowFocus(first),
             state = state,
             horizontalArrangement = Arrangement.spacedBy(CARD_GAP),
             contentPadding = pad,
@@ -1424,8 +1795,9 @@ internal fun LiveTodayRow(
                 val leading by remember(state, index) {
                     androidx.compose.runtime.derivedStateOf { state.firstVisibleItemIndex == index }
                 }
-                val opener = if (leading) first else remember { FocusRequester() }
-                card(event, opener)
+                val opener = if (leading && first != null) first else remember { FocusRequester() }
+                if (leading) RegisterLanding(rowKey, opener)
+                card(event, opener, index)
             }
         }
     }
@@ -1440,7 +1812,7 @@ private fun MyRows(
     now: Long,
     use24h: Boolean,
     hideScores: Boolean,
-    homeAnimation: AnimationSpec<Float>,
+    verticalAnimation: AnimationSpec<Float>,
     onOpen: (SportsEvent, FocusRequester) -> Unit,
     onFollow: () -> Unit,
     onLeague: (League) -> Unit,
@@ -1449,17 +1821,29 @@ private fun MyRows(
     videoOn: Boolean = true,
     events: List<SportsEvent> = emptyList(),
     onFullScreen: () -> Unit = {},
-    onHold: ((SportsEvent) -> Unit)? = null,
+    onHold: ((SportsEvent, FocusRequester) -> Unit)? = null,
 ) {
-    val page = d.rows
+    // Today's games have the top row to themselves; the one under it starts with the next days.
+    val upcomingTitle = stringResource(R.string.msp_upcoming)
+    val page = remember(d.rows, upcomingTitle) { d.rows?.splitToday(upcomingTitle) }
+    val dates = rememberCardDates(now)
     val window by vm.sportsWindow.collectAsStateWithLifecycle()
     // Followed leagues in the order of My Sports (move one with a long OK).
     val followed = remember(follows) {
         SportsRows.rowKeys(follows).filter { it.startsWith("l:") }.mapNotNull { SportsCatalog.league(it.drop(2)) }
     }
     val reminders = remember(follows) { follows.reminders.mapTo(HashSet()) { it.eventId } }
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val listState = rememberSportsColumnState()
     val hasGames = page != null && (page.heroes.isNotEmpty() || page.rows.isNotEmpty())
+    val plainRows = LocalPlainGameRows.current
+    val artwork = rememberSportsArtwork(listState, page to plainRows, now / 60_000L) { index, positions ->
+        val heroes = page?.heroes.orEmpty()
+        if (plainRows) emptyList()
+        else if (index == 0 && heroes.isNotEmpty()) positions.window("hero", heroes, 0)
+        else page?.rows?.getOrNull(index - if (heroes.isEmpty()) 0 else 1)?.let { row ->
+            positions.window(row.key, row.events, row.startAt(now))
+        }.orEmpty()
+    }
     LaunchedEffect(page) {
         val id = ReturnCard.id ?: return@LaunchedEffect
         if (page == null) return@LaunchedEffect
@@ -1471,8 +1855,10 @@ private fun MyRows(
     // Board 19: the game the highlight is on, big, with its table beside it. Starts on the first live or next game.
     val firstGame = remember(page) { page?.heroes?.firstOrNull() ?: page?.rows?.firstNotNullOfOrNull { r -> r.events.getOrNull(r.startAt(now)) } }
     val spotId = remember { mutableStateOf<String?>(null) }
-    val all = remember(page) { (page?.heroes.orEmpty() + page?.rows.orEmpty().flatMap { it.events }) }
-    fun Modifier.spotOn(ev: SportsEvent): Modifier = this.onFocusChanged { if (it.hasFocus) spotId.value = ev.id }
+    fun Modifier.spotOn(ev: SportsEvent): Modifier = this.onFocusChanged {
+        if (it.hasFocus) spotId.value = ev.id
+        ReturnCard.focus(ev.id, it.hasFocus) { ev.id }
+    }
     // The game playing in the video window says so on its card.
     val current = window.takeIf { videoOn }
     val playingId = current?.eventId
@@ -1483,10 +1869,12 @@ private fun MyRows(
             modifier = Modifier.padding(end = 48.dp))
         Spacer(Modifier.height(12.dp))
     } else {
-        SportsHighlight(spotId) { id ->
-            val spot = id?.let { all.firstOrNull { it.id == id } } ?: firstGame
+        val coming = remember { mutableStateOf<String?>(null) }
+        fun game(id: String?) = id?.let { page?.heroes?.firstOrNull { it.id == id } ?: page?.byId?.get(id) }
+        SportsHighlight(spotId, listState, coming) { id ->
+            val spot = game(id) ?: firstGame
             if (spot != null) {
-                MuiMySpotlight(vm, spot, follows, matches, now, use24h, hideScores, Modifier.padding(end = 48.dp))
+                MuiMySpotlight(vm, spot, game(coming.value) ?: spot, follows, matches, use24h, hideScores, Modifier.padding(end = 48.dp))
                 Spacer(Modifier.height(12.dp))
             }
         }
@@ -1498,12 +1886,14 @@ private fun MyRows(
     val fitPair = maxHeight >= minRowHeight * 2
     fun LazyItemScope.rowPlacement(): Modifier {
         val height = if (fitPair) Modifier.fillParentMaxHeight(0.5f) else Modifier
-        return height.padding(bottom = 4.dp).focusGroup()
+        // A layer of its own: while the list slides, the row only moves and is not drawn again.
+        return height.graphicsLayer { }.padding(bottom = 4.dp).focusGroup()
     }
+    CardShelfRoom(artwork.shelf, listState)
     SportsColumn(
-        Modifier.fillMaxSize().glowRoom().rightEdgeFade(),
+        Modifier.fillMaxSize().glowRoom().gameListFade(right = true),
         state = listState,
-        homeAnimation = homeAnimation,
+        verticalAnimation = verticalAnimation,
         contentPadding = PaddingValues(start = GLOW_ROOM),
     ) {
         if (page == null || (page.heroes.isEmpty() && page.rows.isEmpty())) {
@@ -1519,10 +1909,22 @@ private fun MyRows(
                 Column(rowPlacement()) {
                     SectionTitle(stringResource(R.string.msp_your_teams_live_today), size = 20)
                     Spacer(Modifier.height(4.dp))
-                    LiveTodayRow(page.heroes) { ev, opener ->
+                    val heroState = rememberLazyListState()
+                    val details = artwork.rowDetails(listState, "hero", heroState)
+                    if (useGameStrip()) {
+                        val cursor = rememberGameStripCursor("hero", page.heroes, 0)
+                        val opener = remember { FocusRequester() }
+                        RegisterLanding("hero", opener)
+                        ReturnCard.id?.let { target -> if (page.heroes.any { it.id == target }) ReturnFocusTo(target, opener) }
+                        MuiGameStrip("hero", page.heroes, cursor, opener, dates, use24h, hideScores, matches, reminders, playingId, artwork,
+                            modifier = Modifier.glowRoom().trackSportsRow("hero").muiBackRow {
+                                if (cursor.index == 0) false else { cursor.index = 0; cursor.id = page.heroes.firstOrNull()?.id; true }
+                            }.onFocusChanged { ReturnCard.focus("hero", it.hasFocus) { cursor.id } },
+                            hideEarlier = false, onFocused = { spotId.value = it.id }, onHold = onHold, onOpen = onOpen)
+                    } else SportsEventRow(page.heroes, heroState, "hero", startOnLeading = true, modifier = Modifier.muiBackRow()) { ev, opener, index ->
                         ReturnFocusTo(ev.id, opener)
-                        MuiMatchCard(ev, now, use24h, hideScores, channelNameOf(matches, ev), moreChannels = moreChannelsOf(matches, ev), playing = ev.id == playingId, fitPair = fitPair, modifier = Modifier.width(CARD_W).stopAtSportsRowEnd(ev.id == page.heroes.last().id).spotOn(ev), reminded = ev.id in reminders,
-                            requester = opener, onLong = onHold?.let { h -> { h(ev) } }) { onOpen(ev, opener) }
+                        MuiMatchCard(ev, dates, use24h, hideScores, channelNameOf(matches, ev), rowArtwork = artwork, moreChannels = moreChannelsOf(matches, ev), playing = ev.id == playingId, fitPair = fitPair, showArt = visibleCardArtwork(heroState, index), rowDetails = details, modifier = Modifier.width(CARD_W).stopAtSportsRowEnd(ev.id == page.heroes.last().id).spotOn(ev), reminded = ev.id in reminders,
+                            requester = opener, onLong = onHold?.let { h -> { h(ev, opener) } }) { onOpen(ev, opener) }
                     }
                 }
             }
@@ -1547,9 +1949,9 @@ private fun MyRows(
                 // since finished). Played games sit off to the left; the on-now / next game is the first card.
                 val rowState = androidx.compose.foundation.lazy.rememberLazyListState(
                     initialFirstVisibleItemIndex = start,
-                    prefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = VISIBLE_GAME_CARDS) },
+                    prefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = SPORTS_NESTED_PREFETCH) },
                 )
-                val artwork = rememberRowArtwork(listState, rowState)
+                val details = artwork.rowDetails(listState, row.key, rowState)
                 val startReq = remember(row.key) { androidx.compose.ui.focus.FocusRequester() }
                 var rowFocused by remember { mutableStateOf(false) }
                 var browsed by remember(row.key) { mutableStateOf(false) }
@@ -1565,6 +1967,33 @@ private fun MyRows(
                 // A game finishing (or the row's games updating) while you're not in the row moves it on to the current game,
                 // until you've moved along the row yourself.
                 LaunchedEffect(start) { if (!rowFocused && !browsed && rowState.firstVisibleItemIndex != start) rowState.scrollToItem(start) }
+                if (useGameStrip()) {
+                    val cursor = rememberGameStripCursor(row.key, row.events, start)
+                    var placed by remember { mutableStateOf(start) }
+                    // A game finishing moves the row on, until you've moved along it yourself.
+                    LaunchedEffect(start) {
+                        if (!rowFocused && !browsed && cursor.index == placed && start in row.events.indices) {
+                            cursor.index = start
+                            cursor.id = row.events[start].id
+                        }
+                        placed = start
+                    }
+                    RegisterLanding(row.key, startReq)
+                    ReturnCard.id?.let { target -> if (row.events.any { it.id == target }) ReturnFocusTo(target, startReq) }
+                    Box(Modifier.fillMaxWidth().then(if (fitPair) Modifier.weight(1f, fill = false) else Modifier)) {
+                        MuiGameStrip(row.key, row.events, cursor, startReq, dates, use24h, hideScores, matches, reminders, playingId, artwork,
+                            modifier = Modifier.glowRoom().trackSportsRow(row.key).muiBackRow {
+                                if (cursor.index == start || start !in row.events.indices) false
+                                else { cursor.index = start; cursor.id = row.events[start].id; true }
+                            }.onFocusChanged {
+                                rowFocused = it.hasFocus
+                                if (it.hasFocus) browsed = true
+                                ReturnCard.focus(row.key, it.hasFocus) { cursor.id }
+                            },
+                            hideEarlier = true, onFocused = { spotId.value = it.id }, onHold = onHold, onOpen = onOpen)
+                        EarlierGamesArrows(cursor)
+                    }
+                } else {
                 Box(Modifier.fillMaxWidth()) {
                 GameRowScroll { pad ->
                 // Back (like Home): to the game on now / next, where the row opens, before the side menu.
@@ -1580,24 +2009,28 @@ private fun MyRows(
                         true
                     }
                 }
-                LazyRow(Modifier.glowRoom().sportsGameRowFocus(startReq).muiBackRow(backToStart).onFocusChanged { rowFocused = it.hasFocus; if (it.hasFocus) browsed = true }, state = rowState, horizontalArrangement = Arrangement.spacedBy(CARD_GAP), contentPadding = pad) {
+                LazyRow(Modifier.glowRoom().trackSportsRow(row.key).sportsGameRowFocus(startReq).muiBackRow(backToStart).onFocusChanged { rowFocused = it.hasFocus; if (it.hasFocus) browsed = true }, state = rowState, horizontalArrangement = Arrangement.spacedBy(CARD_GAP), contentPadding = pad) {
                     itemsIndexed(row.events, key = { _, e -> e.id }) { i, ev ->
                         val opener = if (i == start) startReq else remember { FocusRequester() }
+                        RegisterGame(row.key, rowState, i, opener)
                         ReturnFocusTo(ev.id, opener)
-                        MuiMatchCard(ev, now, use24h, hideScores, channelNameOf(matches, ev), moreChannels = moreChannelsOf(matches, ev), playing = ev.id == playingId, fitPair = fitPair,
-                            showArt = artwork.cardArtReady(i), modifier = Modifier.width(CARD_W).stopAtSportsRowEnd(i == row.events.lastIndex).spotOn(ev).fadeOffLeft(rowState, i).onFocusChanged { if (it.hasFocus) focusedAt = i }, reminded = ev.id in reminders,
-                            requester = opener, onLong = onHold?.let { h -> { h(ev) } }) { onOpen(ev, opener) }
+                        MuiMatchCard(ev, dates, use24h, hideScores, channelNameOf(matches, ev), rowArtwork = artwork, moreChannels = moreChannelsOf(matches, ev), playing = ev.id == playingId, fitPair = fitPair,
+                            showArt = visibleCardArtwork(rowState, i), rowDetails = details,
+                            faded = remember(rowState, i) { derivedStateOf { i < rowState.firstVisibleItemIndex } },
+                            modifier = Modifier.width(CARD_W).stopAtSportsRowEnd(i == row.events.lastIndex).spotOn(ev).fadeOffLeft(rowState, i).onFocusChanged { if (it.hasFocus) focusedAt = i }, reminded = ev.id in reminders,
+                            requester = opener, onLong = onHold?.let { h -> { h(ev, opener) } }) { onOpen(ev, opener) }
                     }
                 }
                 }
                 EarlierGamesArrows(rowState)
+                }
                 }
             }
         }
         // Your leagues (hold OK to move one) and Follow more, under the games.
         item(key = "followed") {
             MuiRowScroll {
-            val placement = if (hasGames) Modifier.fillParentMaxHeight().focusGroup() else Modifier
+            val placement = if (hasGames) Modifier.fillParentMaxHeight().landingGroup("followed") else Modifier
             LazyRow(placement.glowRoom().muiRememberFocus().keepFocusIn(right = true).muiBackRow(), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = ROW_END) {
                 items(followed, key = { it.id }) { l -> LeagueBubble(l, l.name, LEAGUE_D, Modifier.width(136.dp), onLong = { onMoveLeague(l) }) { onLeague(l) } }
                 item { LeagueBubble(null, stringResource(R.string.mui_follow_more), LEAGUE_D, Modifier.width(136.dp).stopAtSportsRowEnd(true), icon = Icons.Filled.Add, onClick = onFollow) }
@@ -1609,6 +2042,15 @@ private fun MyRows(
     }
 }
 
+/** Use the same order as the two crests, including home-first sports. */
+internal fun finishedCardScore(state: GameState, sides: List<Side>, hideScores: Boolean): String? {
+    if (hideScores || state != GameState.POST || sides.size != 2) return null
+    val left = sides[0].score
+    val right = sides[1].score
+    if (left.isNullOrBlank() || right.isNullOrBlank()) return null
+    return "$left – $right"
+}
+
 /**
  * A game as the design's card: both team colours blended across (taken from the crests), the white
  * league mark on top, both crests, a LIVE tag while it is on; the name and the time and channel sit
@@ -1617,19 +2059,21 @@ private fun MyRows(
 @Composable
 internal fun MuiMatchCard(
     ev: SportsEvent,
-    now: Long,
+    dates: SportsCardDates,
     use24h: Boolean,
     hideScores: Boolean,
     channelName: String?,
+    rowArtwork: SportsArtworkPositions,
     modifier: Modifier = Modifier,
     /** Other channels of yours showing the game ("+2" beside the channel tag). */
     moreChannels: Int = 0,
     /** This game plays in the Sports video window: the card says PLAYING (theme colour) where the time or LIVE goes. */
     playing: Boolean = false,
     reminded: Boolean = false,
-    dateLabel: String? = null,
     fitPair: Boolean = false,
     showArt: State<Boolean>? = null,
+    rowDetails: State<Boolean>? = null,
+    faded: State<Boolean>? = null,
     requester: FocusRequester? = null,
     onLong: (() -> Unit)? = null,
     onClick: () -> Unit,
@@ -1641,24 +2085,42 @@ internal fun MuiMatchCard(
     val official = officialLeagueColor(league)
     // Tennis players have no crests (the feed gives a flag at best): the card is drawn as the tournament's, with both names.
     val crests = two && sport != Sport.TENNIS
-    val c1 = if (crests) rememberTeamPaint(sides[0].team) else official
-    val c2 = if (crests) rememberTeamPaint(sides[1].team) else companion(official)
+    val plainRows = LocalPlainGameRows.current
+    val details = if (plainRows) NO_ART else if (rowDetails == null) showArt else remember(rowDetails, showArt) {
+        derivedStateOf { rowDetails.value && showArt?.value != false }
+    }
+    val c1 = if (crests) rememberTeamPaint(sides[0].team, details) else official
+    val c2 = if (crests) rememberTeamPaint(sides[1].team, details) else companion(official)
     val caption = if (two) "${sides[0].team.name} ${if (sport.homeFirst) "vs" else "at"} ${sides[1].team.name}" else ev.title
     // Games on another day than today say which day ("Sat 6 Dec · 8:00 PM"), so a card is never just a bare time
     // that could belong to any date. Fight cards at midnight have no real time: they show the date alone.
-    val sameDay = remember(now / 3_600_000L, ev.startMs) {
-        val c = java.util.Calendar.getInstance().apply { timeInMillis = now; set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0) }
-        ev.startMs >= c.timeInMillis && ev.startMs < c.timeInMillis + 24 * 3_600_000L
-    }
     // The start time sits on the card (top left, where LIVE goes while the game is on); under the card only the day
     // (games on another day) and a short channel tag with how many more of your channels show it.
     val midnightFight = ev.hasTime && sport == Sport.FIGHTING && isMidnight(ev.startMs)
-    val badge = if (ev.state != GameState.LIVE && !midnightFight) startLabel(LocalContext.current, ev, use24h) else null
-    val day = dateLabel ?: if (midnightFight || !sameDay) {
-        val locale = Locale.getDefault()
-        remember(ev.startMs, locale) { SimpleDateFormat("EEE d MMM", locale).format(Date(ev.startMs)) }
-    } else null
+    val badge = finishedCardScore(ev.state, sides, hideScores)
+        ?: if (ev.state != GameState.LIVE && !midnightFight) startLabel(LocalContext.current, ev, use24h) else null
+    val day = remember(ev.startMs, midnightFight, dates) { dates.label(ev.startMs, midnightFight) }
     val tag = remember(channelName) { channelName?.let { shortChannelName(it) } }
+    if (plainRows) {
+        val plain = remember(ev, hideScores) {
+            if (two) sides.map { side ->
+                PlainSide(side.rankedName(), if (hideScores || !ev.hasScore) "" else side.score.orEmpty(), Color(side.team.color ?: league?.color ?: 0xFF51607AL))
+            } else listOf(PlainSide(ev.title, "", null))
+        }
+        val status = when {
+            playing -> stringResource(R.string.iptv_sports_playing_badge)
+            ev.state == GameState.LIVE -> stringResource(R.string.mpb_live).uppercase(Locale.getDefault())
+            else -> badge ?: ""
+        }
+        val more = if (tag != null && moreChannels > 0) "+$moreChannels" else null
+        MuiPlainCard(
+            header = listOfNotNull(if (reminded) "🔔" else null, league?.name).joinToString(" "),
+            status = status, live = ev.state == GameState.LIVE && !playing, sides = plain,
+            footer = listOfNotNull(day, tag, more).joinToString("  "),
+            modifier = modifier, requester = requester, onLong = onLong, onClick = onClick,
+        )
+        return
+    }
     // The design picked in Sports settings. Gradient (the default) is the original card; the others draw their own
     // background and place the crests by their own values (MuiCardMath.kt). Games without two crests keep the gradient.
     val style = CardStyles.current
@@ -1666,21 +2128,28 @@ internal fun MuiMatchCard(
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         // Measure the caption and badges first. Only the artwork gives up space.
         val artwork = if (fitPair) Modifier.weight(1f, fill = false) else Modifier
-        MuiFocusBox(artwork.fillMaxWidth().height(CARD_H), shape = RoundedCornerShape(CARD_R), scale = 1f, glow = true, requester = requester, onLong = onLong, onClick = onClick) { focused ->
+        MuiFocusBox(artwork.fillMaxWidth().height(CARD_H), shape = gameCardShape, scale = 1f, glow = true, requester = requester, onLong = onLong, onClick = onClick) { focused ->
+            // The glow margin retains a completely faded previous game. Keep its
+            // real focus target, dimensions and text so Left still works immediately.
+            if (!focused && faded?.value == true) return@MuiFocusBox
             BoxWithConstraints(
-                Modifier.fillMaxSize().clip(RoundedCornerShape(CARD_R)).background(Mui.Raised)
+                Modifier.fillMaxSize().clip(gameCardShape).background(Mui.Raised)
                     .let { if (!crests) it.sportsGradient(c1, c2) else it }
             ) {
                 // Read the artwork gate here so loading a crest leaves the focus target,
                 // caption, channel badges and click handlers untouched.
                 val imagesReady = showArt?.value != false
-                val logo = if (imagesReady) rememberLeagueLogo(league) else null
-                // A real poster or fanart from TheSportsDB for events that have no crests to draw; until it is known (or when there is none) the drawn card stays.
-                val art = if (imagesReady) rememberEventArt(ev, league) else null
+                val fullArt = details?.value != false
+
+                val art = if (fullArt) rememberEventArt(ev, league) else if (imagesReady && !crests) SportsPosters.peek(ev) else null
                 val cardImage = art?.cardImage
                 var imageOk by remember(cardImage) { mutableStateOf(true) }
                 val showImage = cardImage != null && imageOk
-                if (crests && !showImage) MatchCardArt(style, c1, c2, sides[0].team, sides[1].team, Modifier.fillMaxSize())
+                if (crests && !showImage) {
+                    // Shadows, ghost masks and colour analysis can wait. The teams cannot.
+                    MatchCardArt(style, c1, c2, if (fullArt) sides[0].team else null,
+                        if (fullArt) sides[1].team else null, Modifier.fillMaxSize())
+                }
                 // Every size and position below is a fraction of the card, so it looks the same at any size.
                 val cw = maxWidth
                 val ch = maxHeight
@@ -1704,15 +2173,7 @@ internal fun MuiMatchCard(
                 else if (badge != null) MuiText(badge, size = 12, weight = FontWeight.Bold, color = Color.White, maxLines = 1,
                     modifier = Modifier.align(Alignment.TopStart).padding(ch * 0.07f).clip(RoundedCornerShape(50)).background(Color(0xAD000000)).padding(horizontal = 8.dp, vertical = 2.dp))
                 if (reminded) Icon(Icons.Filled.NotificationsActive, null, tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(ch * 0.07f).size(ch * 0.14f))
-                // The league mark: symbol-only match-card PNG, centred 17% down, 19% of the card's height.
-                val markSize = ch * 0.19f
-                val markMod = Modifier.align(Alignment.TopCenter).offset(y = ch * 0.17f - markSize / 2f)
-                // The league's own logo in its real colours (the white cut-out marks turned some logos into shapeless blobs).
-                if (logo != null) {
-                    SportsLogoImage(logo, markSize, null, markMod.size(markSize))
-                } else if (league != null) {
-                    MuiText(league.short, size = 13, weight = FontWeight.Black, modifier = Modifier.align(Alignment.TopCenter).offset(y = ch * 0.17f - 9.dp))
-                }
+                if (league != null && imagesReady) GameLeagueBadge(league, rowArtwork.badges, ch, fullArt)
                 if (showImage || (crests && !imagesReady)) Unit
                 else if (crests) {
                     // Both crests: centres at 25% and 75% of the width, 54% down, 52% of the height (over the darker half).
@@ -1720,8 +2181,12 @@ internal fun MuiMatchCard(
                     val crest = ch * look.crest.toFloat()
                     val spread = look.cgap.toFloat() * 0.5f
                     val shade = look.halo.toFloat()
-                    Box(Modifier.align(Alignment.TopStart).offset(x = cw * (0.5f - spread) - crest / 2f, y = ch * 0.555f - crest / 2f)) { MuiTeamLogo(sides[0].team, crest, halo = true, haloAlpha = shade) }
-                    Box(Modifier.align(Alignment.TopStart).offset(x = cw * (0.5f + spread) - crest / 2f, y = ch * 0.555f - crest / 2f)) { MuiTeamLogo(sides[1].team, crest, halo = true, haloAlpha = shade) }
+                    if (fullArt) {
+                        Box(Modifier.align(Alignment.TopStart).offset(x = cw * (0.5f - spread) - crest / 2f, y = ch * 0.555f - crest / 2f)) { MuiTeamLogo(sides[0].team, crest, halo = true, haloAlpha = shade) }
+                        Box(Modifier.align(Alignment.TopStart).offset(x = cw * (0.5f + spread) - crest / 2f, y = ch * 0.555f - crest / 2f)) { MuiTeamLogo(sides[1].team, crest, halo = true, haloAlpha = shade) }
+                    } else {
+                        MovingCrests(rowArtwork.logos, sides[0].team, sides[1].team, crest, spread, Modifier.matchParentSize())
+                    }
                 } else {
                     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp).padding(top = 28.dp), verticalArrangement = Arrangement.Center) {
                         if (two) {
@@ -1746,7 +2211,10 @@ internal fun MuiMatchCard(
     }
 }
 
-private fun artRequest(ctx: android.content.Context, url: String, width: Int, height: Int) =
+/** Keeps the crest colours from being read for cards that never show them. */
+private val NO_ART: State<Boolean> = mutableStateOf(false)
+
+internal fun artRequest(ctx: android.content.Context, url: String, width: Int, height: Int) =
     coil3.request.ImageRequest.Builder(ctx).data(url).size(width = width, height = height).build()
 
 /**
@@ -1869,6 +2337,7 @@ private fun MuiTables(
     // Done (true) once the answer is in: a league with no table then says so, instead of "Loading" for ever.
     val st by produceState<Pair<Boolean, Standings?>>(false to null, current) {
         value = false to null
+        com.nuvio.tv.RemoteMotion.awaitIdle()
         value = true to runCatching { vm.repo.standings(current) }.getOrNull()
     }
     MuiText(league?.name ?: "", size = 20, weight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
@@ -1995,8 +2464,67 @@ internal fun MatchCardLeagueMark(
     }
 }
 
-/** The game whose card had the highlight when a video was opened from Sports; the card gets it back when Sports returns. */
-private object ReturnCard { @Volatile var id: String? = null }
+/**
+ * The page as it was last on screen. Its lists are let go of a few seconds after the app is left, and made again on the
+ * way back; until they are, the page stays as it was instead of dropping to "Loading" and losing the highlight. Kept
+ * outside the page, because Android may also close the whole screen while the TV is elsewhere (see [rememberLeftOn]).
+ */
+private object LastShown {
+    private var known: List<SportsEvent> = emptyList()
+    private var page: com.nuvio.tv.livetv.sports.SportsPageData? = null
+    private var profile: Any? = null
+
+    fun keep(known: List<SportsEvent>, page: com.nuvio.tv.livetv.sports.SportsPageData?, profile: Any?) {
+        this.known = known
+        this.page = page
+        this.profile = profile
+    }
+
+    fun known(profile: Any?): List<SportsEvent> = if (this.profile == profile) known else emptyList()
+    fun page(query: SportsPageQuery, profile: Any?): com.nuvio.tv.livetv.sports.SportsPageData? =
+        page?.takeIf { it.query == query && this.profile == profile }
+}
+
+/**
+ * The game whose card had the highlight when a video was opened from Sports, or when Android closed the screen; the card
+ * gets it back when Sports returns.
+ */
+private object ReturnCard {
+    @Volatile var id: String? = null
+
+    private var place: Any? = null
+    private var game: () -> String? = { null }
+
+    /** The game whose card has the highlight now. */
+    val current: String? get() = if (place != null) game() else null
+
+    /** A card, or a row drawn as one, got or lost the highlight. */
+    fun focus(place: Any, focused: Boolean, game: () -> String?) {
+        if (focused) { this.place = place; this.game = game } else if (this.place == place) this.place = null
+    }
+}
+
+/** What had the highlight when Android closed the screen: a game's card, or ("") something else on the page. */
+private class LeftOn(val place: String?) {
+    val card: String? get() = place?.ifEmpty { null }
+}
+
+/**
+ * Android closes an app's screen while another app is in front when memory runs short (always, with the developer option
+ * "Don't keep activities"). On the way back the page is built anew, scrolled as it was but with nothing highlighted, so
+ * [highlighted] is saved with the screen. Going to another of the app's own pages saves nothing: they hand it over themselves.
+ */
+@Composable
+private fun rememberLeftOn(highlighted: () -> String?): LeftOn {
+    val screen = (androidx.compose.ui.platform.LocalContext.current as? com.nuvio.tv.MainActivity)?.lifecycle
+    return rememberSaveable(saver = androidx.compose.runtime.saveable.Saver<LeftOn, String>(
+        save = { if (screen?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) == false) highlighted() else null },
+        restore = { LeftOn(it) },
+    )) { LeftOn(null) }
+}
+
+/** How long a card may take to come back before the highlight goes to the top of the page instead. */
+private const val RETURN_WAIT_MS = 6_000L
 
 /** Put inside a game card's slot: if this is the card the person came back from, it takes the highlight again. */
 @Composable
@@ -2017,33 +2545,156 @@ private fun leaguePending(vm: SportsViewModel, d: com.nuvio.tv.livetv.sports.Spo
     return d.sportLeagues.none { vm.repo.leagueSettled(it.id, ready) }
 }
 
-private const val READ_AHEAD_PER_ROW = 10
-private const val READ_AHEAD_CARDS = 24
-
-/**
- * Brings the given cards' crests (into the image memory cache), shadows and ghosts (into the mask caches) from the device's
- * own files, one at a time, after the cards on screen had their turn. Never the network: a crest or mask not on the device
- * yet is still fetched by its card when it is drawn, as before. Stops while a video plays. Cancelled when the list changes.
+/*
+ * Copyright (C) 2026 ghbarker
+ * Originally developed for Nuvio + IPTV
+ * https://github.com/homelessbrian/NuvioPlusIPTV
+ *
+ * SPDX-License-Identifier: GPL-3.0-only
  */
-private suspend fun readAheadCards(ctx: android.content.Context, events: List<SportsEvent>, crestPx: Int, ghosts: Boolean) {
-    if (events.isEmpty() || crestPx <= 0 || com.nuvio.tv.core.image.PlaybackDecodeGate.playing) return
-    runCatching { SportsLogoResolver.warm(ctx) }
-    val teams = events.flatMap { ev ->
-        val sport = SportsCatalog.league(ev.leagueId)?.sport ?: Sport.OTHER
-        val sides = ev.ordered(sport)
-        if (sides.size == 2 && sport != Sport.TENNIS) sides.map { it.team } else emptyList()
-    }.distinctBy { it.key }
-    // The same address the card will use (see rememberTeamLogoUrl).
-    val crests = teams.mapNotNull { t -> (SportsLogoResolver.peek(t) ?: SportsLogoResolver.instant(ctx, t) ?: t.logo)?.takeIf { it.isNotBlank() } }.distinct()
-    CrestMasks.prewarm(ctx, if (ghosts) teams.mapNotNull { t -> t.logo?.takeIf { it.isNotBlank() }?.let { t to it } } else emptyList(), crests, limit = READ_AHEAD_CARDS * 2)
+// UI-thread handoff between one row of read-ahead and visible crests. Coil
+// still owns the pixels. Never retain a team's bitmap after its eviction.
+internal class SportsCrestWindow<T : Any> {
+    private class CrestRef<T : Any>(val px: Int, image: T) : WeakReference<T>(image)
+    private val images = object : LinkedHashMap<String, CrestRef<T>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CrestRef<T>>) = size > 32
+    }
+
+    fun get(url: String, px: Int): T? = images[url]?.takeIf { it.px >= px }?.get()
+    fun put(url: String, px: Int, image: T) { images[url] = CrestRef(px, image) }
+}
+
+internal class SportsArtworkPositions {
+    val logos = SportsCrestWindow<android.graphics.Bitmap>()
+    val badges = LeagueBadgeWindow<coil3.Image>()
+    val shelf = CardShelf()
+    private val positions = mutableMapOf<String, Int>()
+
+    fun save(key: String, start: Int) { positions[key] = start }
+
+    fun window(key: String, events: List<SportsEvent>, start: Int): List<SportsEvent> {
+        val count = minOf(5, events.size)
+        val first = (positions[key] ?: start).coerceIn(0, events.size - count)
+        return events.subList(first, first + count)
+    }
+}
+
+internal fun nextSportsArtworkRow(first: Int, last: Int, backward: Boolean, total: Int): Int? {
+    if (first < 0 || last < first) return null
+    return (if (backward) first - 1 else last + 1).takeIf { it in 0 until total }
+}
+
+/** Follow the viewport even when a held D-pad leaves focus behind until release. */
+@Composable
+private fun rememberSportsArtwork(
+    column: LazyListState,
+    data: Any?,
+    revision: Any,
+    row: (Int, SportsArtworkPositions) -> List<SportsEvent>,
+): SportsArtworkPositions {
+    val positions = remember(column) { SportsArtworkPositions() }
+    val ctx = LocalContext.current.applicationContext
+    val style = CardStyles.current
+    val px = with(LocalDensity.current) { (CARD_H * CardLook.cfg(style).crest.toFloat()).roundToPx() }
+    val markPx = with(LocalDensity.current) { (CARD_H * LEAGUE_MARK_FRACTION).roundToPx().coerceAtLeast(1) }
+    val generation = SportsLogoResolver.generation
+    LaunchedEffect(column, data, revision, px, markPx, generation) {
+        snapshotFlow {
+            val layout = column.layoutInfo
+            val items = layout.visibleItemsInfo
+            nextSportsArtworkRow(items.firstOrNull()?.index ?: -1, items.lastOrNull()?.index ?: -1,
+                column.lastScrolledBackward, layout.totalItemsCount)
+        }.collectLatest { index ->
+            // A null target cancels an older request at the edge or when the list empties.
+            if (index == null || PlaybackDecodeGate.playing) return@collectLatest
+            val events = row(index, positions)
+            if (events.isNotEmpty()) BackgroundWork.prefetchArtworkWhenIdle {
+                // A slow league badge must never hold up either team's crest.
+                kotlinx.coroutines.coroutineScope {
+                    launch {
+                        val seen = HashSet<String>()
+                        for (event in events) {
+                            if (PlaybackDecodeGate.playing) break
+                            if (!seen.add(event.leagueId)) continue
+                            val url = knownLeagueBadge(event.leagueId) ?: continue
+                            positions.badges.slot(url, markPx).loadBadge(ctx, url, markPx)
+                        }
+                    }
+                    readAheadCards(ctx, events, px, positions.logos)
+                }
+            }
+        }
+    }
+    return positions
+}
+
+internal fun crestRequest(ctx: android.content.Context, url: String, px: Int) =
+    SportsImages.request(ctx, SportsImages.sized(url, px) ?: SportsImages.secure(url), px)
+
+/** Reuse the card's exact request. Draw a moving badge without laying out an image, mask and shadow. */
+@Composable
+private fun movingCrest(window: SportsCrestWindow<android.graphics.Bitmap>, team: TeamInfo, px: Int): State<androidx.compose.ui.graphics.ImageBitmap?> {
+    val ctx = LocalContext.current.applicationContext
+    val url = remember(team, SportsLogoResolver.generation, SportsLookPrefs.logoProvider) { SportsLogoResolver.peek(team) ?: team.logo }
+    return androidx.compose.runtime.key(window, url, px) {
+        val cached = remember { url?.let { window.get(it, px) }?.takeUnless { it.isRecycled } }
+        if (cached != null) {
+            remember { mutableStateOf(cached.asImageBitmap()) }
+        } else produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, url, px) {
+            if (url.isNullOrBlank() || px <= 0) return@produceState
+            val loader = coil3.SingletonImageLoader.get(ctx)
+            val request = crestRequest(ctx, url, px)
+            val result = loader.execute(request)
+            val image = if (result is coil3.request.ErrorResult && request.data != SportsImages.secure(url)) {
+                loader.execute(SportsImages.request(ctx, SportsImages.secure(url), px)).image
+            } else result.image
+            val bitmap = (image as? coil3.BitmapImage)?.bitmap ?: return@produceState
+            window.put(url, px, bitmap)
+            value = bitmap.asImageBitmap()
+        }
+    }
+}
+
+@Composable
+private fun MovingCrests(window: SportsCrestWindow<android.graphics.Bitmap>, left: TeamInfo, right: TeamInfo, crest: Dp, spread: Float, modifier: Modifier) {
+    val px = with(LocalDensity.current) { crest.roundToPx() }
+    val first = movingCrest(window, left, px)
+    val second = movingCrest(window, right, px)
+    Spacer(modifier.drawBehind {
+        fun drawCrest(image: androidx.compose.ui.graphics.ImageBitmap?, center: Float) {
+            if (image == null) return
+            val scale = px.toFloat() / maxOf(image.width, image.height)
+            val w = (image.width * scale).roundToInt()
+            val h = (image.height * scale).roundToInt()
+            drawImage(image,
+                dstOffset = androidx.compose.ui.unit.IntOffset((size.width * center - w / 2f).roundToInt(),
+                    (size.height * 0.555f - h / 2f).roundToInt()),
+                dstSize = androidx.compose.ui.unit.IntSize(w, h))
+        }
+        drawCrest(first.value, 0.5f - spread)
+        drawCrest(second.value, 0.5f + spread)
+    })
+}
+
+/** One speculative load at a time. Visible cards own provider lookups and fallback. */
+private suspend fun readAheadCards(ctx: android.content.Context, events: List<SportsEvent>, crestPx: Int, window: SportsCrestWindow<android.graphics.Bitmap>) {
+    if (crestPx <= 0 || PlaybackDecodeGate.playing) return
     val loader = coil3.SingletonImageLoader.get(ctx)
-    for (u in crests) {
-        if (com.nuvio.tv.core.image.PlaybackDecodeGate.playing) return
-        val data = com.nuvio.tv.livetv.sports.SportsImages.sized(u, crestPx) ?: com.nuvio.tv.livetv.sports.SportsImages.secure(u)
-        val req = com.nuvio.tv.livetv.sports.SportsImages.request(ctx, data, crestPx).newBuilder()
-            .networkCachePolicy(coil3.request.CachePolicy.DISABLED)
-            .build()
-        runCatching { loader.execute(req) }
+    val seen = HashSet<String>()
+    for (event in events) {
+        val sport = SportsCatalog.league(event.leagueId)?.sport ?: Sport.OTHER
+        if (sport == Sport.TENNIS) continue
+        val sides = event.ordered(sport)
+        if (sides.size != 2) continue
+        for (side in sides) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (PlaybackDecodeGate.playing) return
+            val url = SportsLogoResolver.peek(side.team) ?: side.team.logo
+            if (url.isNullOrBlank() || !seen.add(url)) continue
+            if (window.get(url, crestPx)?.isRecycled == false) continue
+            val image = loader.execute(crestRequest(ctx, url, crestPx)).image
+            if (image is coil3.BitmapImage) window.put(url, crestPx, image.bitmap)
+        }
     }
 }
 

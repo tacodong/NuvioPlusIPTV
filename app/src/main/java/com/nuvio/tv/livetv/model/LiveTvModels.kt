@@ -514,6 +514,13 @@ data class LiveSubtitleAppearance(
     }
 }
 
+internal object GuideTimeSlots {
+    const val AUTO = 0
+    val choices = listOf(AUTO, 6, 5, 4, 3)
+
+    fun normalize(value: Int): Int = if (value in choices) value else AUTO
+}
+
 data class LiveTvSettings(
     val showInSidebar: Boolean = true,
     val showChannelNames: Boolean = true,
@@ -535,6 +542,9 @@ data class LiveTvSettings(
     val compactRows: Boolean = false,
     /** Each show's start and end time under its title in the guide (taller rows). */
     val showProgramTimes: Boolean = false,
+    /** Number of half-hour columns in the Modern Guide. Zero keeps automatic sizing. */
+    val guideTimeSlots: Int = GuideTimeSlots.AUTO,
+    val twoLineProgramTitles: Boolean = false,
     /** Episode numbers ("S2 E5") in the guide, show info and the player's banner. */
     val showEpisodeNumbers: Boolean = true,
     /** Guide Size: COMPACT, STANDARD, LARGE or XLARGE (blank = from the old Slimmer Rows switch). */
@@ -859,7 +869,10 @@ data class LiveTvSettings(
     /** Rows on the launcher home screen: "sports", "favorites", "recent" (comma separated; empty = none). */
     val launcherRows: String = "",
     /** Passive progress banners for playlist, TV guide and On Demand imports. */
-    val showImportProgress: Boolean = true
+    val showImportProgress: Boolean = true,
+    /** Visibility only, independent of the Favorites group and catch-up playback. */
+    val showGuideFavoriteBadge: Boolean = true,
+    val showGuideCatchupBadge: Boolean = true,
 )
 
 data class LiveUserState(
@@ -1210,7 +1223,7 @@ object DeveloperTools {
  */
 object LiveTvLoadReport {
     /** Which Live TV kit this app was built from: changed with every kit, so a report shows the exact build. */
-    const val KIT_STAMP = "2026-12-21 01:45"
+    const val KIT_STAMP = "2026-12-23 12:35"
 
     /** The first line of every report: kit and app version, so it's clear which build wrote it. */
     val buildLine: String
@@ -1220,9 +1233,10 @@ object LiveTvLoadReport {
     val lines = kotlinx.coroutines.flow.MutableStateFlow<List<String>>(emptyList())
     fun add(text: String) {
         val t = (System.currentTimeMillis() - startedAt) / 100 / 10.0
-        lines.update { (it + "+${t}s  $text").takeLast(160) }
+        val safe = redactReportText(text)
+        lines.update { (it + "+${t}s  $safe").takeLast(160) }
         // Also in the system log, so the timings can be read off the box (adb logcat -s LiveTvReport).
-        runCatching { android.util.Log.i("LiveTvReport", "+${t}s  $text") }
+        runCatching { android.util.Log.i("LiveTvReport", "+${t}s  $safe") }
     }
 
     /** The device, for the top of the short report. */

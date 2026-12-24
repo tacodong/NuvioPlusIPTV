@@ -91,6 +91,7 @@ data class YtRow(
     /** Where this row's next page comes from, so scrolling to its end can load more. */
     internal val group: MediaGroup? = null,
     val canLoadMore: Boolean = false,
+    val moreFailed: Boolean = false,
 )
 
 /** The feeds along the top. Grid feeds are one long list; the others are rows of videos. */
@@ -131,6 +132,7 @@ data class YtUiState(
     val signedIn: Boolean = false,
     val loading: Boolean = true,
     val loadingMore: Boolean = false,
+    val moreFailed: Boolean = false,
     val error: String? = null,
     val rows: List<YtRow> = emptyList(),
     val grid: List<YtItem> = emptyList(),
@@ -249,11 +251,13 @@ class YouTubeViewModel(
     /** The grid is a Shorts search: every card it loads is a Short. */
     private var gridShorts = false
     private var loadJob: Job? = null
+    private var pageGeneration = 0L
 
     // If the provider is unreachable, keep Back and retry usable. A slow second
     // batch must never discard the first one or replace another tab's results.
     private fun loadPage(block: suspend CoroutineScope.() -> Unit) {
         loadJob?.cancel()
+        pageGeneration++
         currentGroup = null
         gridShorts = false
         val request = viewModelScope.launch(block = block)
@@ -542,10 +546,11 @@ class YouTubeViewModel(
         _error.value = null
         val page = backStack.removeLastOrNull() ?: return false
         loadJob?.cancel()
+        pageGeneration++
         currentGroup = page.group
         gridShorts = page.state.search?.filter == YtSearchFilter.SHORTS
         channelBlockOn = page.channelBlockOn
-        _state.value = page.state.copy(loading = false)
+        _state.value = page.state.copy(loading = false, loadingMore = false)
         return true
     }
 
@@ -556,31 +561,41 @@ class YouTubeViewModel(
         val row = _state.value.rows.getOrNull(index) ?: return
         val group = row.group ?: return
         if (!row.canLoadMore || !rowsLoading.add(group)) return
+        val generation = pageGeneration
+        _state.update { s -> s.copy(rows = s.rows.map { if (it.group === group) it.copy(moreFailed = false) else it }) }
         viewModelScope.launch {
-            val next = withContext(Dispatchers.IO) {
-                runCatching { content.continueGroupObserve(group).blockingFirst() }.getOrNull()
+            try {
+            val page = withContext(Dispatchers.IO) {
+                nextShownPage(group, ::toItems) { generation == pageGeneration }
             }
-            val more = next?.let(::toItems).orEmpty()
+            if (generation != pageGeneration) return@launch
+            val next = page.group
+            val more = page.items
             _state.update { s ->
                 s.copy(rows = s.rows.map { r ->
                     if (r.group === group) r.copy(
                         items = (r.items + more).distinctBy { item -> item.uniqueKey() },
-                        group = next ?: group,
-                        canLoadMore = next?.nextPageKey != null && more.isNotEmpty()
+                        group = next,
+                        canLoadMore = page.canLoadMore,
+                        moreFailed = page.failed
                     ) else r
                 })
             }
-            rowsLoading.remove(group)
             fetchDeArrow()
+            } finally {
+                rowsLoading.remove(group)
+            }
         }
     }
 
     /** The videos of the channel highlighted in the Channels list, shown beside it. */
     data class ChannelPreview(
+        val key: String = "",
         val title: String = "",
         val items: List<YtItem> = emptyList(),
         val loading: Boolean = false,
         val canLoadMore: Boolean = false,
+        val moreFailed: Boolean = false,
         internal val group: MediaGroup? = null
     )
 
@@ -592,20 +607,22 @@ class YouTubeViewModel(
     /** Shows [channel]'s videos beside the list. Waits a moment, so scrolling past channels doesn't ask for each one. */
     fun previewChannel(channel: YtItem) {
         previewJob?.cancel()
-        previews[channel.title]?.let { _preview.value = it; return }
-        _preview.value = ChannelPreview(title = channel.title, loading = true)
+        val key = channel.previewKey()
+        previews[key]?.let { _preview.value = it; return }
+        _preview.value = ChannelPreview(key = key, title = channel.title, loading = true)
         previewJob = viewModelScope.launch {
             delay(350)
             val group = withContext(Dispatchers.IO) {
                 runCatching { content.getGroupObserve(channel.source).blockingFirst() }.getOrNull()
             }
             val result = ChannelPreview(
+                key = key,
                 title = channel.title,
                 items = group?.let(::toItems).orEmpty(),
                 canLoadMore = group?.nextPageKey != null,
                 group = group
             )
-            if (group != null) previews[channel.title] = result
+            if (group != null) previews[key] = result
             _preview.value = result
             fetchDeArrow()
         }
@@ -615,20 +632,21 @@ class YouTubeViewModel(
         val cur = _preview.value
         val group = cur.group ?: return
         if (cur.loading || !cur.canLoadMore) return
-        _preview.value = cur.copy(loading = true)
+        _preview.value = cur.copy(loading = true, moreFailed = false)
         viewModelScope.launch {
-            val next = withContext(Dispatchers.IO) {
-                runCatching { content.continueGroupObserve(group).blockingFirst() }.getOrNull()
+            val page = withContext(Dispatchers.IO) {
+                nextShownPage(group, ::toItems) { _preview.value.key == cur.key }
             }
-            val more = next?.let(::toItems).orEmpty()
+            val more = page.items
             val merged = cur.copy(
                 items = (cur.items + more).distinctBy { item -> item.uniqueKey() },
                 loading = false,
-                canLoadMore = next?.nextPageKey != null && more.isNotEmpty(),
-                group = next ?: group
+                canLoadMore = page.canLoadMore,
+                moreFailed = page.failed,
+                group = page.group
             )
-            previews[cur.title] = merged
-            if (_preview.value.title == cur.title) _preview.value = merged
+            previews[cur.key] = merged
+            if (_preview.value.key == cur.key && _preview.value.group === group) _preview.value = merged
             fetchDeArrow()
         }
     }
@@ -637,23 +655,38 @@ class YouTubeViewModel(
         val group = currentGroup ?: return
         val s = _state.value
         if (s.loading || s.loadingMore || !s.canLoadMore) return
-        _state.update { it.copy(loadingMore = true) }
+        val generation = pageGeneration
+        val shorts = gridShorts
+        _state.update { it.copy(loadingMore = true, moreFailed = false) }
         viewModelScope.launch {
-            val next = withContext(Dispatchers.IO) {
-                runCatching { content.continueGroupObserve(group).blockingFirst() }.getOrNull()
+            val page = withContext(Dispatchers.IO) {
+                nextShownPage(group, { toItems(it, shorts) }) { generation == pageGeneration && currentGroup === group }
             }
-            val more = next?.let { toItems(it, gridShorts) }.orEmpty()
-            currentGroup = next ?: group
+            if (generation != pageGeneration || currentGroup !== group) return@launch
+            val more = page.items
+            currentGroup = page.group
             _state.update {
                 it.copy(
                     grid = (it.grid + more).distinctBy { item -> item.uniqueKey() },
                     loadingMore = false,
-                    canLoadMore = next?.nextPageKey != null && more.isNotEmpty()
+                    canLoadMore = page.canLoadMore,
+                    moreFailed = page.failed
                 )
             }
             fetchDeArrow()
         }
     }
+
+    /** The next page after [from] that has something left once your filters are applied. */
+    private fun nextShownPage(from: MediaGroup, shown: (MediaGroup) -> List<YtItem>, wanted: () -> Boolean) =
+        loadShownPage(
+            from = from,
+            fetch = { content.continueGroupObserve(it).blockingFirst() },
+            shown = shown,
+            hasItems = { !it.mediaItems.isNullOrEmpty() },
+            hasNext = { it.nextPageKey != null },
+            wanted = wanted
+        )
 
     /**
      * Runs a feed request, trying again if YouTube answers with nothing or an error. Right after a
@@ -1801,3 +1834,7 @@ class YouTubeViewModel(
 
     fun clearError() { _error.value = null }
 }
+
+internal fun YtItem.previewKey(): String = channelId?.takeIf { it.isNotBlank() }?.let { "id:$it" }
+    ?: source.reloadPageKey?.takeIf { it.isNotBlank() }?.let { "reload:$it" }
+    ?: "item:" + System.identityHashCode(source)

@@ -195,10 +195,15 @@ class MusicViewModel @Inject constructor(
     private var addonSearchJob: Job? = null
     private var suggestionJob: Job? = null
     private var detailJob: Job? = null
+    private var detailNavigationJob: Job? = null
     private var detailMoreJob: Job? = null
     private var exploreJob: Job? = null
     private var moodJob: Job? = null
     private var accountJob: Job? = null
+
+    /** Bumped for each library load, so an early page from an old load is ignored. */
+    @Volatile
+    private var libraryGen = 0
 
     init {
         MusicAccountRepository.init(context)
@@ -421,8 +426,11 @@ class MusicViewModel @Inject constructor(
     /** Reloads both halves after a sign-in, sign-out or account switch. */
     fun reloadForAccount() {
         MusicAccountRepository.invalidate()
+        MusicAccountRepository.forgetSavedLibrary()
+        accountJob?.cancel()
+        _state.update { it.copy(accountLibrary = MusicAccountLibraryState()) }
         loadHome()
-        loadAccountLibrary()
+        loadAccountLibrary(force = true)
     }
 
     /** Pulls likes and playlists again without reloading the whole Music home. */
@@ -432,10 +440,15 @@ class MusicViewModel @Inject constructor(
             return
         }
         MusicAccountRepository.invalidate()
-        loadAccountLibrary()
+        loadAccountLibrary(force = true)
     }
 
-    fun loadAccountLibrary() {
+    /**
+     * Shows the saved library at once, then reads the account again only when [force] is set or
+     * the last read is more than a few minutes old. A read already running is never restarted
+     * unless [force] is set.
+     */
+    fun loadAccountLibrary(force: Boolean = false) {
         val signedIn = MusicAccountRepository.isSignedIn()
         if (!signedIn) {
             accountJob?.cancel()
@@ -444,8 +457,33 @@ class MusicViewModel @Inject constructor(
             }
             return
         }
+        if (!force && accountJob?.isActive == true) return
         accountJob?.cancel()
+        val gen = ++libraryGen
         accountJob = viewModelScope.launch {
+            val shown = _state.value.accountLibrary
+            if (shown.liked.isEmpty() && shown.playlists.isEmpty()) {
+                val saved = withContext(Dispatchers.IO) { MusicAccountRepository.savedLibrary() }
+                if (saved != null) {
+                    _state.update {
+                        it.copy(
+                            accountLibrary = it.accountLibrary.copy(
+                                signedIn = true,
+                                liked = saved.liked,
+                                playlists = saved.playlists
+                            )
+                        )
+                    }
+                }
+            }
+            val current = _state.value.accountLibrary
+            val hasContent = current.liked.isNotEmpty() || current.playlists.isNotEmpty()
+            if (!force && hasContent && current.error == null && MusicAccountRepository.isLibraryFresh()) {
+                _state.update {
+                    it.copy(accountLibrary = it.accountLibrary.copy(signedIn = true, loading = false))
+                }
+                return@launch
+            }
             _state.update {
                 it.copy(
                     accountLibrary = it.accountLibrary.copy(
@@ -456,7 +494,18 @@ class MusicViewModel @Inject constructor(
                 )
             }
             val result = withContext(Dispatchers.IO) {
-                MusicAccountRepository.library()
+                MusicAccountRepository.library { first ->
+                    // Nothing on screen yet: show the first page of likes while the rest loads.
+                    if (gen == libraryGen) {
+                        _state.update {
+                            if (it.accountLibrary.liked.isEmpty()) {
+                                it.copy(accountLibrary = it.accountLibrary.copy(liked = first))
+                            } else {
+                                it
+                            }
+                        }
+                    }
+                }
             }
             result.fold(
                 onSuccess = { library ->
@@ -465,8 +514,9 @@ class MusicViewModel @Inject constructor(
                             accountLibrary = MusicAccountLibraryState(
                                 signedIn = true,
                                 loading = false,
-                                liked = library.liked,
-                                playlists = library.playlists
+                                liked = if (library.complete || library.liked.isNotEmpty()) library.liked else it.accountLibrary.liked,
+                                playlists = if (library.complete || library.playlists.isNotEmpty()) library.playlists else it.accountLibrary.playlists,
+                                error = if (library.complete) null else text(R.string.music_error_library)
                             )
                         )
                     }
@@ -664,6 +714,7 @@ class MusicViewModel @Inject constructor(
         type: BrowseType
     ) {
         if (browseId.isBlank()) return
+        detailNavigationJob?.cancel()
         if (browseId.startsWith("account:")) {
             openAccountDetail(browseId, title, subtitle, thumbnailUrl, type)
             return
@@ -753,8 +804,9 @@ class MusicViewModel @Inject constructor(
      * when no artist page exists.
      */
     fun openArtist(song: Song, onOpened: () -> Unit = {}) {
+        detailNavigationJob?.cancel()
         val name = song.artist.trim()
-        if (name.isEmpty()) return
+        if (name.isEmpty()) { showNavigationFailure(); return }
         val direct = song.artistId?.takeIf { it.isNotBlank() }
             ?: song.artists.firstOrNull { it.name.equals(name, ignoreCase = true) }
                 ?.browseId?.takeIf { it.isNotBlank() }
@@ -769,12 +821,14 @@ class MusicViewModel @Inject constructor(
             onOpened()
             return
         }
-        viewModelScope.launch {
+        detailNavigationJob = viewModelScope.launch {
             val id = withContext(Dispatchers.IO) {
                 runCatching { YtMusicRepository.findArtistPageId(name) }
                     .getOrNull()?.getOrNull()
             }
+            if (id.isNullOrBlank()) { showNavigationFailure(); return@launch }
             if (!id.isNullOrBlank()) {
+                detailNavigationJob = null
                 openDetail(
                     browseId = id,
                     title = name,
@@ -789,7 +843,8 @@ class MusicViewModel @Inject constructor(
 
     /** Opens [song]'s album page, looking the link up when the row didn't carry one. */
     fun openAlbum(song: Song, onOpened: () -> Unit = {}) {
-        if (song.localUri != null) return
+        detailNavigationJob?.cancel()
+        if (song.localUri != null) { showNavigationFailure(); return }
         val direct = song.albumId?.takeIf { it.isNotBlank() }
         if (direct != null) {
             openDetail(
@@ -802,12 +857,13 @@ class MusicViewModel @Inject constructor(
             onOpened()
             return
         }
-        viewModelScope.launch {
+        detailNavigationJob = viewModelScope.launch {
             val full = withContext(Dispatchers.IO) {
                 runCatching { YtMusicRepository.trackLinks(song.videoId) }
                     .getOrNull()?.getOrNull()
             }
-            val id = full?.albumId?.takeIf { it.isNotBlank() } ?: return@launch
+            val id = full?.albumId?.takeIf { it.isNotBlank() } ?: run { showNavigationFailure(); return@launch }
+            detailNavigationJob = null
             openDetail(
                 browseId = id,
                 title = full.albumName?.takeIf { it.isNotBlank() } ?: text(R.string.music_p2_album),
@@ -817,6 +873,10 @@ class MusicViewModel @Inject constructor(
             )
             onOpened()
         }
+    }
+
+    private fun showNavigationFailure() {
+        android.widget.Toast.makeText(context, text(R.string.music_error_page), android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun openAccountDetail(
@@ -905,7 +965,13 @@ class MusicViewModel @Inject constructor(
         }
     }
 
+    fun cancelPendingDetailNavigation() {
+        detailNavigationJob?.cancel()
+        detailNavigationJob = null
+    }
+
     fun closeDetail() {
+        detailNavigationJob?.cancel()
         detailJob?.cancel()
         detailMoreJob?.cancel()
         _state.update { it.copy(detail = MusicDetailState()) }

@@ -152,8 +152,8 @@ android {
             .get()
         minSdk = 24
         targetSdk = 36
-        versionCode = 1087
-        versionName = "1.2.0-beta.8"
+        versionCode = 1088
+        versionName = "1.2.0-beta.9"
         // Faster Rewind Anytime start (picture first, rewind history saved alongside): on in every
         // build; -PfastTsRewind=false turns it off.
         buildConfigField("boolean", "FAST_TS_REWIND",
@@ -411,6 +411,8 @@ android {
             it.inputs.dir(forkFeaturesDir.dir("features")).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("forkFeatures")
             it.inputs.dir(forkFeaturesDir.dir("strings")).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("forkFeatureStrings")
         }
+        // Gradle gives tests 512 MB, which the whole suite runs out of partway through.
+        unitTests.all { it.maxHeapSize = "2g" }
     }
     // Live TV (fork): the shared library is compiled into the unit tests only, never the app,
     // so this fork's own code stays as it is for PRs to upstream. Its tests check this fork
@@ -421,9 +423,6 @@ android {
     )
 }
 
-// Live TV fork versioning. Each build's versionCode is Nuvio's code x 100 plus a fork build
-// number, so fork updates released between Nuvio versions install as normal upgrades.
-// The release workflow passes -PlivetvBuildNumber and -PlivetvVersionName.
 // Live TV fork: Google Drive sync (OAuth client of type "TVs and Limited Input devices").
 android.defaultConfig.buildConfigField(
     "String", "GOOGLE_DRIVE_CLIENT_ID", "\"${localProperties.getProperty("GOOGLE_DRIVE_CLIENT_ID", "")}\""
@@ -438,8 +437,11 @@ android.defaultConfig.buildConfigField(
     "String", "NUVIO_BASE_VERSION", "\"${android.defaultConfig.versionName ?: ""}\""
 )
 
+// Stable and opt-in Beta share a strictly increasing public version code.
+// Local builds and the separate release check keep their upstream-based default.
 val livetvBuildNumber = (findProperty("livetvBuildNumber") as String?)?.toIntOrNull() ?: 0
-android.defaultConfig.versionCode = (android.defaultConfig.versionCode ?: 1) * 100 + livetvBuildNumber
+android.defaultConfig.versionCode = (findProperty("livetvVersionCode") as String?)?.toInt()
+    ?: ((android.defaultConfig.versionCode ?: 1) * 100 + livetvBuildNumber)
 (findProperty("livetvVersionName") as String?)?.takeIf { it.isNotBlank() }?.let {
     android.defaultConfig.versionName = it
 }

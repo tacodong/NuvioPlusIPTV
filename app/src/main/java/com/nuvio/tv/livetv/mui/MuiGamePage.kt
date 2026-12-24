@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Campaign
@@ -52,6 +53,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Percent
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -83,7 +85,9 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -143,6 +147,7 @@ import kotlinx.coroutines.flow.collectLatest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.nuvio.tv.ui.util.tryRequestFocus
 
 /*
  * The Modern Interface's game page (boards 1, 2, 3 and 20): a sheet on the right with the game at
@@ -240,7 +245,8 @@ internal fun MuiGamePage(
     val playlists by vm.playlists.collectAsStateWithLifecycle(initialValue = null)
     val recorded by vm.recorded.collectAsStateWithLifecycle()
 
-    DisposableEffect(ev.id) {
+    // Again when it finishes, so its replays and highlights are looked for.
+    DisposableEffect(ev.id, ev.state == GameState.POST) {
         vm.repo.openGame(ev)
         onDispose { vm.repo.closeGame(ev.id) }
     }
@@ -364,7 +370,7 @@ internal fun MuiGamePage(
             var tries = 0
             while (tries < 80) {
                 delay(if (tries == 0) 40L else 50L)
-                if (runCatching { entry.requestFocus() }.isFailure) runCatching { firstTab.requestFocus() }
+                if (!entry.tryRequestFocus()) runCatching { firstTab.requestFocus() }
                 if (tries >= 6) runCatching { panelReq.requestFocus() }
                 tries++
             }
@@ -373,19 +379,7 @@ internal fun MuiGamePage(
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val previewReq = remember { FocusRequester() }
     val keepWindow = settings.videoWindow && hasChannels && !finished && windowInUse
-    // OK on a channel: it plays in the window, and the highlight goes up to the window so the picture is in view
-    // (OK on the window then goes full screen; Down goes back to the channels).
-    var zipUp by remember { mutableStateOf(false) }
-    LaunchedEffect(zipUp, windowInUse) {
-        if (!zipUp || !windowInUse) return@LaunchedEffect
-        listState.scrollToItem(0)
-        repeat(20) {
-            androidx.compose.runtime.withFrameNanos { }
-            if (runCatching { previewReq.requestFocus() }.getOrDefault(false)) { zipUp = false; return@LaunchedEffect }
-        }
-        zipUp = false
-    }
-    LaunchedEffect(zipUp) { if (zipUp) { delay(8_000); zipUp = false } }
+    // Keep the list and remote focus on the selected channel while its preview plays.
     MuiScale {
     Box(Modifier.fillMaxSize().background(Mui.Veil).muiOwnsRemote(onClose)) {
         GamePageColumn(
@@ -548,7 +542,6 @@ internal fun MuiGamePage(
                             SportsLaunch.openedFromSports(ev.id)
                             SportsLaunch.pickGame(ev.id, m.channel.key)
                             vm.playHere(m)
-                            zipUp = true
                         } else onWatch(m)
                     },
                 )
@@ -689,8 +682,20 @@ private fun GameHeader(
                     GameState.PRE -> MuiText(startLabel(ctx, ev, use24h), size = 17, weight = FontWeight.SemiBold, color = Color(0xFFE6E8EC))
                     else -> MuiText(cornerStatus(ctx, ev, use24h, hideScores).uppercase(Locale.getDefault()), size = 15, strong = true, color = Color(0xFFE6E8EC))
                 }
-                if (ev.hasScore && !hideScores) MuiText("${sides[0].score} – ${sides[1].score}", size = 46, weight = FontWeight.Black)
-                else MuiText("vs", size = 30, weight = FontWeight.Black)
+                if (ev.hasScore && !hideScores) {
+                    Text(
+                        text = "${sides[0].score} – ${sides[1].score}",
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Mui.Text,
+                        fontWeight = FontWeight.Normal,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = 46.sp, stepSize = 1.sp),
+                    )
+                } else {
+                    MuiText("vs", size = 30, weight = FontWeight.Black)
+                }
                 Row(
                     Modifier.clip(RoundedCornerShape(50)).background(Color(0xCC000000)).padding(horizontal = 14.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -940,6 +945,10 @@ private fun LazyListScope.channelsTab(
                 )
                 ev.state == GameState.LIVE -> stringResource(R.string.iptv_sports_not_found_yet) + stringResource(R.string.iptv_sports_know_where_on)
                 else -> stringResource(R.string.iptv_sports_not_in_guides) + stringResource(R.string.iptv_sports_know_where_on)
+            }
+            if (ev.broadcasts.isNotEmpty()) {
+                MuiText(stringResource(R.string.msp_on_tv) + " · " + ev.broadcasts.joinToString(" · "),
+                    size = 16, maxLines = 2, modifier = Modifier.padding(bottom = 6.dp))
             }
             MuiText(text.trim(), size = 16, color = Mui.Dim, maxLines = 4)
         }

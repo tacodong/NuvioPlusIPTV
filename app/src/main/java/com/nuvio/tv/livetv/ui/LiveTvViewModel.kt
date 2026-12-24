@@ -320,6 +320,14 @@ class LiveTvViewModel @Inject constructor(
             channelStore.displayedChannel(channel.key) == channel &&
             liveTvChannelVisibility(listOf(channel), userState.value, settings.value).visible.isNotEmpty()
 
+    internal fun toggleModernGuideFavoriteBadge() {
+        viewModelScope.launch { prefs.toggleModernGuideFavoriteBadge() }
+    }
+
+    internal fun toggleModernGuideCatchupBadge() {
+        viewModelScope.launch { prefs.toggleModernGuideCatchupBadge() }
+    }
+
     internal val guideFilterSession = session.guideFilters
     internal val guideFilters = guideFilterSession.selection
     internal val guideFilterCoverage = guideFilterSession.coverage
@@ -2086,17 +2094,6 @@ class LiveTvViewModel @Inject constructor(
         if (settings.value.groupSort != "custom") viewModelScope.launch { prefs.updateSettings { it.copy(groupSort = "custom") } }
         if (ids.isEmpty()) return
         viewModelScope.launch { prefs.moveGroup(ids.first(), 0, ids) }
-    }
-
-    /**
-     * Moves a category one place in your own order. Whatever order is on screen (a sort by name, say) becomes
-     * "my order" first, so the move starts from what you see.
-     */
-    fun moveGroupManual(groupId: String, delta: Int) {
-        viewModelScope.launch {
-            if (settings.value.groupSort != "custom") prefs.updateSettings { it.copy(groupSort = "custom") }
-            prefs.moveGroup(groupId, delta, uiState.value.orderableGroupIds)
-        }
     }
 
     fun moveGroup(groupId: String, delta: Int) {

@@ -1161,6 +1161,7 @@ class LiveTvPlaybackController @Inject constructor(
         triedBackups.clear()
         triedBackupUrls.clear()
         recentStalls.clear()
+        stablePlaybackSince = 0L
         fallbackUrls.clear()
         decoderFallback.reset()
         neverStartedCount = 0
@@ -1786,6 +1787,7 @@ class LiveTvPlaybackController @Inject constructor(
         if (ch == null || !p.playWhenReady || pausedForBackground || _state.value.error != null ||
             p.playbackState == Player.STATE_IDLE || p.playbackState == Player.STATE_ENDED
         ) {
+            stablePlaybackSince = 0L
             lastProgressAt = now
             lastPosition = p.currentPosition
             return
@@ -1798,10 +1800,15 @@ class LiveTvPlaybackController @Inject constructor(
         val stillLoading = p.playbackState == Player.STATE_BUFFERING && lastBuffered >= 0 && buffered > lastBuffered
         lastBuffered = buffered
         if (moving) {
+            if (stablePlaybackSince == 0L) stablePlaybackSince = now
+            if (now - stablePlaybackSince >= stablePlaybackRequiredMs && _state.value.reconnectAttempt != 0) {
+                _state.value = _state.value.copy(reconnectAttempt = 0)
+            }
             lastProgressAt = now
             if (_state.value.catchupTitle != null) { archiveStarted = true; catchupRestarts = 0 }
             return
         }
+        stablePlaybackSince = 0L
         // A Dispatcharr channel that's slow to load but still coming in gets extra time before
         // it's reloaded: a reload drops the connection, and Dispatcharr can then move to the
         // channel's next, lower-quality stream. Other channels reload on time, as before.
@@ -1958,7 +1965,7 @@ class LiveTvPlaybackController @Inject constructor(
         val p = _player ?: return
         val ch = currentChannel ?: return
         // A recording on this device: nothing to let go of.
-        if (_recordingPlayback.value != null) return
+        if (_recordingPlayback.value != null || savedRecordingId != null) return
         if (resumeAfterBackground != null) return
         val wasPlaying = pausedForBackground
         val url = currentUrl
@@ -2017,7 +2024,10 @@ class LiveTvPlaybackController @Inject constructor(
         if (!pausedForBackground) return
         pausedForBackground = false
         val p = _player ?: return
-        if (_state.value.catchupTitle == null && p.isCurrentMediaItemLive) p.seekToDefaultPosition()
+        // A running recording or the pause buffer also looks live, but has a place to keep.
+        if (_state.value.catchupTitle == null && _recordingPlayback.value == null && _shiftStartedAt.value == null &&
+            p.isCurrentMediaItemLive
+        ) p.seekToDefaultPosition()
         p.play()
     }
 
@@ -2042,6 +2052,13 @@ class LiveTvPlaybackController @Inject constructor(
     /** Explicit remote Play/Pause follows intent even while the decoder is buffering. */
     fun setPaused(paused: Boolean) {
         val p = _player ?: return
+        // Rewind anytime's live feed has its own pause and resume, as in [togglePause].
+        fastLive?.let { session ->
+            if (!paused) {
+                if (!p.playWhenReady || fastPausePosition != null) resumeFastLive(session, p)
+            } else if (p.playWhenReady || shiftJob?.isActive == true) pauseFastLive(p)
+            return
+        }
         if (p.playWhenReady == !paused) return
         if (paused) {
             if (_shiftStartedAt.value != null || _recordingPlayback.value != null ||
@@ -2576,6 +2593,9 @@ class LiveTvPlaybackController @Inject constructor(
     }
 
     private fun ExoPlayer.bindLivePlayer() {
+        if (com.nuvio.tv.livetv.multiview.MultiviewVideoWindows.isAmlogic) {
+            addAnalyticsListener(Mpeg2Report(context))
+        }
         playWhenReady = true
         addListener(listener)
         // Choppy video ("slide show"): how many frames the box couldn't show in time,
@@ -2838,8 +2858,7 @@ class LiveTvPlaybackController @Inject constructor(
             if (pendingProviderTune?.isActive == true) return
             _state.value = _state.value.copy(
                 isBuffering = playbackState == Player.STATE_BUFFERING,
-                error = if (playbackState == Player.STATE_READY) null else _state.value.error,
-                reconnectAttempt = if (playbackState == Player.STATE_READY) 0 else _state.value.reconnectAttempt
+                error = if (playbackState == Player.STATE_READY) null else _state.value.error
             )
             // The scrubber needs the video's own timeline (position and length). The timeline
             // change that carries the length can arrive before the player knows it, so a video
@@ -2942,6 +2961,15 @@ class LiveTvPlaybackController @Inject constructor(
                     }
                     return
                 }
+            }
+            // A replay that had been playing lost its connection: ask for it again from where it
+            // stopped, as for a freeze, rather than reload a link from its beginning.
+            if (_state.value.catchupTitle != null && archiveStarted && autoReconnect && catchupRestarts < 3 &&
+                error.errorCode in IO_ERRORS
+            ) {
+                catchupRestarts++
+                com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Catch-up lost its connection (${error.errorCodeName}); asking again from this point (try $catchupRestarts)")
+                if (onCatchupStalled?.invoke() == true) return
             }
             val p = _player
             // The provider doesn't offer this as HLS: switch to the TS link once.
@@ -3208,6 +3236,8 @@ class LiveTvPlaybackController @Inject constructor(
     }
     /** Times the channel playing sat loading with nothing coming in. */
     private var neverStartedCount = 0
+    private var stablePlaybackSince = 0L
+    private val stablePlaybackRequiredMs = 30_000L
 
     private fun scheduleReconnect(reason: String, error: PlaybackException? = null) {
         val attempt = _state.value.reconnectAttempt + 1
@@ -3450,6 +3480,8 @@ class LiveTvPlaybackController @Inject constructor(
         /** This much further behind live than it normally plays counts as "behind live" in a sports addon game. */
         private const val OWN_BEHIND_MS = 8_000L
         private const val MAX_RECONNECTS = 8
+        /** Media3 keeps its network and read errors in the 2000s. */
+        private val IO_ERRORS = 2000..2999
         /** A recording from Recordings: reloads after an error or a freeze before saying it stopped. */
         private const val MAX_RECORDING_RELOADS = 3
         /** A recording from Recordings with no progress for this long while it should play = frozen. */

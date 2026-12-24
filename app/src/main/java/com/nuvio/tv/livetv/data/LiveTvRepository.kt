@@ -3638,6 +3638,7 @@ class LiveTvRepository @Inject constructor(
             val idHits: Map<String, Collection<LiveChannel>>,
             val nameHits: Map<String, Collection<LiveChannel>>,
             val reused: Boolean,
+            val matchStamp: String?,
             /** Logos of the guide channels kept after [slim] (the full channel list is let go). */
             val icons: Map<String, String> = emptyMap()
         )
@@ -3656,7 +3657,7 @@ class LiveTvRepository @Inject constructor(
             read.entries.forEach { e -> if (e.id in needed) e.icon?.takeIf { it.isNotBlank() }?.let { icons[e.id] = it } }
             val meta = HashMap<String, EpgDatabase.StagedMeta>(needed.size * 2)
             needed.forEach { id -> read.meta[id]?.let { meta[id] = it } }
-            return GuideRead(read.target, read.order, emptyList(), meta, read.idHits, read.nameHits, read.reused, icons)
+            return GuideRead(read.target, read.order, emptyList(), meta, read.idHits, read.nameHits, read.reused, read.matchStamp, icons)
         }
         // What a guide's stored listings depend on besides the file itself: the hours kept.
         val windowStamp = "|${settings.epgPastHours}|${settings.epgFutureDays}"
@@ -3667,13 +3668,15 @@ class LiveTvRepository @Inject constructor(
          * suspending function on purpose: a read is written in one go, on one thread.
          * [force]: read the file even if its stored copy looks up to date.
          */
-        fun readGuide(order: Int, target: EpgTarget, force: Boolean): GuideRead? {
+        fun readGuide(order: Int, target: EpgTarget, force: Boolean, previous: GuideRead? = null): GuideRead? {
             val file = epgFile(target.fileId)
             val src = target.fileId
             val stamp = targetStamp(target) + windowStamp
             val pinnedIds = overrides.values.filter { it.sourceId == target.fileId }.mapTo(HashSet()) { it.xmltvId }
-            // A guide channel's matches point at the playlist index's own lists (no copy each);
-            // only a guide channel matched through more than one list gets a merged set.
+            // Keep references to index lists, even when several names match.
+            // Legacy files can have only their length in contentStamp.
+            val fileVersion = "$stamp|${file.lastModified()}"
+            var matchStamp: String? = null
             val idHits = HashMap<String, Collection<LiveChannel>>()
             val nameHits = HashMap<String, Collection<LiveChannel>>()
             val matchedNames = HashSet<String>()
@@ -3707,7 +3710,7 @@ class LiveTvRepository @Inject constructor(
                         }
                     }
                 }
-                return GuideRead(target, order, entries, meta, idHits, nameHits, reused)
+                return GuideRead(target, order, entries, meta, idHits, nameHits, reused, matchStamp)
             }
             /**
              * The guide channels wanted from a guide whose shows came before any channel list:
@@ -3737,6 +3740,8 @@ class LiveTvRepository @Inject constructor(
             }
             /** Reading the file didn't work out: what was stored from it before is kept in use. */
             fun fallBack(): GuideRead? {
+                if (previous != null) return previous
+                matchStamp = null
                 val state = runCatching { guideDb.sourceState(src) }.getOrNull() ?: return null
                 val (entries, _) = stored(state) ?: return null
                 LIVE_REPORT.add("Guide \"${target.name}\": kept the listings stored from it before")
@@ -3761,6 +3766,7 @@ class LiveTvRepository @Inject constructor(
                         val missing = wanted.count { it !in state.meta }
                         if (missing == 0) {
                             LIVE_REPORT.add("Guide \"${target.name}\": file unchanged, used the listings stored before (${state.meta.count { it.value.count > 0 }} guide channels)")
+                            if (state.listed > 0) matchStamp = fileVersion
                             return done(entries, state.meta, reused = true)
                         }
                         LIVE_REPORT.add("Guide \"${target.name}\": file unchanged, but $missing more of its channels are needed now: reading it again")
@@ -3773,7 +3779,7 @@ class LiveTvRepository @Inject constructor(
 
             // Memory nearly full (a huge playlist): reading another guide would freeze the
             // app, so it's left for later and the report says so.
-            if (order > 0) {
+            if (order > 0 && previous == null) {
                 val rt = Runtime.getRuntime()
                 fun used() = rt.totalMemory() - rt.freeMemory()
                 if (used() > rt.maxMemory() * 0.85) System.gc()
@@ -3832,7 +3838,18 @@ class LiveTvRepository @Inject constructor(
                             writer.add(xid, cleanListings(list).shiftedBy(target.shiftMs), { isPlaceholder(it) }, keepRows = xid !in countOnly)
                         },
                         selectChannels = { xmlChannels ->
-                            xmlChannels.values.forEach { matchEntry(it.id, it.displayNames) }
+                            // Recovery reads the same file with the same playlist indexes. A
+                            // changed file or a guide without a channel list must match afresh.
+                            if (previous != null && previous.matchStamp == fileVersion && xmlChannels.isNotEmpty() &&
+                                xmlChannels.keys.containsAll(previous.idHits.keys) &&
+                                xmlChannels.keys.containsAll(previous.nameHits.keys)
+                            ) {
+                                idHits.putAll(previous.idHits)
+                                nameHits.putAll(previous.nameHits)
+                                LIVE_REPORT.add("Guide recovery: reused channel matches")
+                            } else {
+                                xmlChannels.values.forEach { matchEntry(it.id, it.displayNames) }
+                            }
                             if (xmlChannels.isEmpty()) null
                             else (idHits.keys + nameHits.keys + pinnedIds).also { selected = it; listed = xmlChannels.size }
                         }
@@ -3893,6 +3910,7 @@ class LiveTvRepository @Inject constructor(
                     "(${meta.values.sumOf { if (it.hasRows) it.count else 0 }} listings" +
                     (if (countOnly.isEmpty()) ")" else ", ${meta.values.sumOf { if (it.hasRows) 0 else it.count }} more not needed)")
             )
+            if (listed > 0 && parsed.error == null) matchStamp = fileVersion
             return done(entries, meta, reused = false)
         }
 
@@ -3933,14 +3951,21 @@ class LiveTvRepository @Inject constructor(
                 val rt = Runtime.getRuntime()
                 LIVE_REPORT.add("  memory after \"${target.name}\": ${(rt.totalMemory() - rt.freeMemory()) / 1048576} of ${rt.maxMemory() / 1048576} MB")
             }
+            var mergedNames = 0
+            var largestNameMatch = 0
             val matchedChannels = HashSet<String>().also { keys ->
                 read.idHits.values.forEach { l -> l.forEach { keys += it.key } }
-                read.nameHits.values.forEach { l -> l.forEach { keys += it.key } }
+                read.nameHits.values.forEach { matches ->
+                    if (matches is MergedHits) mergedNames++
+                    largestNameMatch = maxOf(largestNameMatch, matches.size)
+                    matches.forEach { keys += it.key }
+                }
             }.size
             LIVE_REPORT.add(
                 "Guide \"${target.name}\": ${entries.size} guide channels, ${meta.count { it.value.count > 0 }} with listings kept; " +
                     "matched ${read.idHits.size} by id, ${read.nameHits.size} by name → $matchedChannels channels, $count listings"
             )
+            LIVE_REPORT.add("Guide name matching: $mergedNames merged ids, largest candidate count $largestNameMatch (including overlaps)")
             // Most of the guide left unmatched: a few names from each side, so it's clear why.
             if (count > 0 && entries.size >= 20 && read.idHits.size + read.nameHits.size < entries.size / 5) {
                 val hit = read.idHits.keys + read.nameHits.keys
@@ -4001,10 +4026,25 @@ class LiveTvRepository @Inject constructor(
             best.values.forEach { check(it.sourceId, it.xmltvId) }
             overrides.values.forEach { if (!it.isNone) check(it.sourceId, it.xmltvId) }
             if (again.isNotEmpty()) {
+                best.clear()
+                val heap = Runtime.getRuntime()
+                fun usedBytes() = heap.totalMemory() - heap.freeMemory()
                 again.forEach { (src, n) ->
                     val old = reads[src] ?: return@forEach
                     LIVE_REPORT.add("Guide \"${old.target.name}\": read again, $n channel(s) use listings from it that weren't kept")
-                    readGuide(old.order, old.target, force = true)?.let { reads[src] = slim(it) }
+                    // This can be the first (or only) guide. Keep the published guide intact
+                    // and use the existing bounded retry instead of rebuilding under pressure.
+                    if (usedBytes() > heap.maxMemory() * 0.85) System.gc()
+                    val startMb = usedBytes() / 1048576
+                    if (usedBytes() > heap.maxMemory() * 0.85) {
+                        guideSkippedForMemory = true
+                        LIVE_REPORT.add("Guide recovery deferred: $startMb MB used")
+                        return@withContext
+                    }
+                    readGuide(old.order, old.target, force = true, previous = old)?.let {
+                        if (it !== old) reads[src] = slim(it)
+                    }
+                    LIVE_REPORT.add("Guide recovery: heap $startMb to ${usedBytes() / 1048576} MB")
                 }
                 best = choose()
             }
@@ -4132,26 +4172,30 @@ class LiveTvRepository @Inject constructor(
             matchers.getOrPut(pattern) { pattern.toPattern().matcher("") }.reset(input)
     }
 
-    /** The last guide read that was kept back for losing most of its channels: its fingerprint and how many downloads in a row did. */
-    /** A guide channel's matches merged from more than one index list (never one of those lists). */
-    private class MergedHits(first: Collection<LiveChannel>) : LinkedHashSet<LiveChannel>(first)
-
-    /**
-     * Adds [chans] to a guide channel's matches. The first match keeps the index's own list as it
-     * is (on huge playlists, copying it for every guide channel ran the app out of memory); a
-     * second one merges both into a set of its own, so the index lists are never changed.
-     */
-    private fun addHit(hits: HashMap<String, Collection<LiveChannel>>, id: String, chans: Collection<LiveChannel>) {
-        if (chans.isEmpty()) return
-        val cur = hits[id]
-        when {
-            cur == null -> hits[id] = chans
-            cur === chans -> Unit
-            cur is MergedHits -> cur.addAll(chans)
-            else -> hits[id] = MergedHits(cur).apply { addAll(chans) }
-        }
+    // Both consumers deduplicate by channel key (a set for reporting, strict best score
+    // for assignment). Visiting an overlapping channel twice costs less memory than retaining
+    // a LinkedHashSet entry for every channel under every matching XMLTV id.
+    internal class MergedHits(first: Collection<LiveChannel>) : AbstractCollection<LiveChannel>() {
+        val parts = arrayListOf(first)
+        override val size: Int get() = parts.sumOf { it.size }
+        override fun iterator(): Iterator<LiveChannel> = parts.asSequence().flatten().iterator()
     }
 
+    // Mixed-country name buckets (e.g. US + UK + CA channels sharing a name) previously
+    // copied a new ArrayList per guide id. Keep a lightweight view over the index bucket.
+    internal class CountryFilteredHits(
+        private val backing: Collection<LiveChannel>,
+        private val area: String,
+        override val size: Int,
+    ) : AbstractCollection<LiveChannel>() {
+        fun sameView(other: CountryFilteredHits): Boolean =
+            backing === other.backing && area == other.area
+
+        override fun iterator(): Iterator<LiveChannel> =
+            backing.asSequence().filter { acceptsCountry(it, area) }.iterator()
+    }
+
+    /** The last guide read that was kept back for losing most of its channels: its fingerprint and how many downloads in a row did. */
     private fun readGuideCollapse(): Pair<String, Int>? = runCatching {
         val lines = File(baseDir, GUIDE_COLLAPSE_FILE).takeIf { it.exists() }?.readLines() ?: return null
         lines[0] to lines[1].trim().toInt()
@@ -4670,7 +4714,13 @@ class LiveTvRepository @Inject constructor(
     ): Boolean {
         val label: (Context) -> String = { localized -> localized.getString(R.string.iptv_repository_status_downloading_playlist_label, pl.name) }
         val url = pl.resolvedUrl()
-        if (pl.userAgent.isNotBlank()) return download(url, file, pl.userAgent, progressLabel = label, full = full)
+        if (pl.userAgent.isNotBlank()) {
+            return try {
+                download(url, file, pl.userAgent, progressLabel = label, full = full, checkPlaylist = true)
+            } catch (e: NotAPlaylistException) {
+                error(statusText(R.string.iptv_repository_not_a_playlist, e.what))
+            }
+        }
         val first = pl.fallbackUserAgent.ifBlank { DEFAULT_UA }
         val second = if (first == DEFAULT_UA) PLAYER_UA else DEFAULT_UA
         fun nameOf(ua: String) = if (ua == DEFAULT_UA) "the app's default user agent" else "a media-player user agent (VLC)"
@@ -4945,7 +4995,7 @@ class LiveTvRepository @Inject constructor(
         if (error is HttpStatusException && (error.code == 401 || error.code == 403)) throw error
         Log.w(TAG, "Xtream API failed for ${pl.name}, trying get.php: ${error.message}")
         // Fallback: the classic one-shot playlist. If that fails too, report the API error.
-        runCatching { download(pl.resolvedUrl(), target, pl.userAgent) }
+        runCatching { download(pl.resolvedUrl(), target, pl.userAgent, checkPlaylist = true) }
             .onFailure { throw IllegalStateException(error.message ?: it.message) }
     }
 
@@ -5685,9 +5735,34 @@ class LiveTvRepository @Inject constructor(
             return if (at < text.length && text[at] in "|:-") COUNTRY_AREA[text.substring(start, start + 2).lowercase()] else null
         }
 
+        private fun sameHitCollection(a: Collection<LiveChannel>, b: Collection<LiveChannel>): Boolean =
+            a === b || (a is CountryFilteredHits && b is CountryFilteredHits && a.sameView(b))
+
+        internal fun addHit(hits: HashMap<String, Collection<LiveChannel>>, id: String, chans: Collection<LiveChannel>) {
+            if (chans.isEmpty()) return
+            val cur = hits[id]
+            when {
+                cur == null -> hits[id] = chans
+                sameHitCollection(cur, chans) -> Unit
+                cur is MergedHits -> if (cur.parts.none { sameHitCollection(it, chans) }) cur.parts.add(chans)
+                else -> hits[id] = MergedHits(cur).apply { parts.add(chans) }
+            }
+        }
+
+        internal fun acceptsCountry(channel: LiveChannel, area: String): Boolean =
+            channelCountry(channel).let { it == null || it == area }
+
         /** [list] without the channels that clearly belong to another country than [area]. */
-        internal fun sameCountry(list: Collection<LiveChannel>, area: String?): Collection<LiveChannel> =
-            if (area == null) list else list.filter { c -> channelCountry(c).let { it == null || it == area } }
+        internal fun sameCountry(list: Collection<LiveChannel>, area: String?): Collection<LiveChannel> {
+            if (area == null || list.isEmpty()) return list
+            var matching = 0
+            for (c in list) if (acceptsCountry(c, area)) matching++
+            return when (matching) {
+                0 -> emptyList()
+                list.size -> list
+                else -> CountryFilteredHits(list, area, matching)
+            }
+        }
 
         private fun Regex.matcher(input: String, matchers: GuideNameMatchers?): java.util.regex.Matcher =
             matchers?.match(this, input) ?: toPattern().matcher(input)

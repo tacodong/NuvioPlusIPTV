@@ -574,7 +574,7 @@ fun MusicScreen(
                         accountLiked = state.accountLibrary.liked,
                         accountPlaylists = state.accountLibrary.playlists,
                         accountLoading = state.accountLibrary.loading,
-                        onRefreshAccount = viewModel::refreshAccountLibrary,
+                        onRefreshAccount = { viewModel.loadAccountLibrary() },
                         onOpenAccountPlaylist = { playlist ->
                             viewModel.openDetail(
                                 browseId = "account:playlist:${playlist.id}",
@@ -630,12 +630,13 @@ fun MusicScreen(
     }
 
     if (showNowPlaying) {
-        MusicNowPlayingDialog(onClose = { showNowPlaying = false }) { panels ->
+        MusicNowPlayingDialog(onClose = { viewModel.cancelPendingDetailNavigation(); showNowPlaying = false }) { panels ->
             MusicNowPlayingScreen(
                 panels = panels,
-                onClose = { showNowPlaying = false },
-                onOpenSettings = { showSettings = true },
+                onClose = { viewModel.cancelPendingDetailNavigation(); showNowPlaying = false },
+                onOpenSettings = { viewModel.cancelPendingDetailNavigation(); showSettings = true },
                 onOpenMusicVideo = { video, startPositionMs ->
+                    viewModel.cancelPendingDetailNavigation()
                     videoLookup.cancel()
                     MusicPlayer.pause()
                     musicVideo = MusicVideoRequest(video, startPositionMs)

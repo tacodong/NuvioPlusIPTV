@@ -1,5 +1,6 @@
 package com.nuvio.tv.livetv.data
 
+import com.nuvio.tv.applicationWithTexts
 import com.nuvio.tv.livetv.model.LiveTvSettings
 import com.nuvio.tv.livetv.model.PlaylistGroupOrder
 import com.nuvio.tv.livetv.model.PlaylistSource
@@ -45,12 +46,22 @@ class LiveTvPlaylistStreamingTest {
         coEvery { prefs.updatePlaylists(any()) } coAnswers {
             playlists = firstArg<(List<PlaylistSource>) -> List<PlaylistSource>>().invoke(playlists)
         }
-        return LiveTvRepository(RuntimeEnvironment.getApplication(), prefs, mockk(relaxed = true), mockk(relaxed = true))
+        return LiveTvRepository(applicationWithTexts(), prefs, mockk(relaxed = true), mockk(relaxed = true))
     }
 
-    private suspend fun build(repo: LiveTvRepository): Unit = suspendCoroutineUninterceptedOrReturn { continuation ->
-        LiveTvRepository::class.java.declaredMethods.single { it.name == "buildChannels" }.apply { isAccessible = true }
-            .invoke(repo, "fixture", continuation)
+    private suspend fun build(repo: LiveTvRepository) {
+        // Kotlin mangles the JVM name because buildChannels returns Result<Int>. Through reflection the
+        // result comes back boxed or as the bare value, depending on whether the call suspended.
+        val built = suspendCoroutineUninterceptedOrReturn<Any?> { continuation ->
+            LiveTvRepository::class.java.declaredMethods.single {
+                it.name.substringBefore('-') == "buildChannels" && it.parameterCount == 2
+            }.apply { isAccessible = true }
+                .invoke(repo, "fixture", continuation)
+        }
+        if (built is Result<*>) built.getOrThrow()
+        else if (built?.javaClass?.name == "kotlin.Result\$Failure") {
+            throw built.javaClass.getDeclaredField("exception").apply { isAccessible = true }.get(built) as Throwable
+        }
     }
 
     private fun markedPlaylist(live: Int = 50, vod: Int = 50): String = buildString {

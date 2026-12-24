@@ -67,7 +67,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -312,6 +311,7 @@ private fun ModernCatalogRowItem(
             focusJobRef[0]?.cancel()
             focusJobRef[0] = cardCoroutineScope.launch {
                 delay(MODERN_HORIZONTAL_FOCUS_DEBOUNCE_MS)
+                com.nuvio.tv.RemoteMotion.awaitIdle()
                 if (!isCardFocusedRef[0]) return@launch
                 latestItem.value.metaPreview?.let { latestOnItemFocus.value(it) }
                 latestOnPreloadAdjacentItem.value()
@@ -689,6 +689,7 @@ internal fun ModernRowSection(
                     .distinctUntilChanged()
                     .collect { (lastVisible, total) ->
                         if (total <= 0) return@collect
+                        if (lastVisible >= total - 4) com.nuvio.tv.RemoteMotion.awaitIdle()
                         val rowState = currentRowState.value
                         val isNearEnd = lastVisible >= total - 4
                         if (!isNearEnd) {
@@ -733,6 +734,7 @@ internal fun ModernRowSection(
         ) {
             if (!isActiveRow() || isVerticalRowsScrollingState.value) return@LaunchedEffect
             delay(150) // Wait before spamming image requests to survive rapid vertical D-pad scrolls!
+            com.nuvio.tv.RemoteMotion.awaitIdle()
             val cwWidthPx = with(density) {
                 continueWatchingArtworkWidth(
                     continueWatchingCardStyle, continueWatchingCardWidth, continueWatchingCardHeight
@@ -955,8 +957,10 @@ internal fun ModernRowSection(
                 modifier = Modifier
                     .recompositionHighlighter()
                     .focusRequester(rowFocusRequester)
-                    .focusRestorer {
-                        itemFocusRequesters.getOrPut(focusedItemByRow[rowKey] ?: 0) { FocusRequester() }
+                    .focusProperties {
+                        onEnter = {
+                            itemFocusRequesters[focusedItemByRow[rowKey] ?: 0]?.requestFocus()
+                        }
                     }
                     .focusGroup(),
                 contentPadding = PaddingValues(horizontal = rowStartPadding),

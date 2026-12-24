@@ -111,6 +111,8 @@ class ProfileManager internal constructor(
     val canCreateProfile: Boolean
         get() = profiles.value.size < MAX_PROFILES
 
+    suspend fun currentPersistedProfiles(): List<UserProfile> = profileDataStore.profilesList.first()
+
     suspend fun currentPersistedActiveProfileId(): Int = profileDataStore.activeProfileId.first()
 
     /**
@@ -251,7 +253,9 @@ class ProfileManager internal constructor(
         if (dataStoreDir.exists()) {
             dataStoreDir.listFiles()?.forEach { file ->
                 // Shadow copies too: a store that fails to parse is restored from its .bak.
-                if (file.name.endsWith(suffixWithExtension) || file.name.endsWith("$suffixWithExtension.bak")) {
+                if (file.name.endsWith(suffixWithExtension) ||
+                    file.name.endsWith("$suffixWithExtension.bak") ||
+                    file.name.endsWith("$suffixWithExtension.bak.tmp")) {
                     file.delete()
                 }
             }
