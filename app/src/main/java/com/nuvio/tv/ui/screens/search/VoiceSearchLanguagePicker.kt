@@ -85,19 +85,24 @@ private fun localName(tag: String): String =
     Locale.forLanguageTag(tag).getDisplayName(Locale.getDefault()).capitalizedIn(Locale.getDefault())
 
 /**
- * The chip's short label: the language's own name ("English", "中文"), with its region only when
- * two picked languages would otherwise read the same.
+ * The language's official code for the chip: "EN", "HU", "YUE". The region is added ("EN-US") only
+ * when two picked languages would otherwise read the same. Taken from the tag itself, because
+ * Locale can give outdated codes ("iw" for Hebrew, "in" for Indonesian).
  */
-@Composable
-internal fun voiceSearchLanguageLabel(tag: String, chosen: List<String>): String {
-    if (tag == VoiceSearchLanguageDataStore.DEVICE_LANGUAGE) {
-        return stringResource(R.string.voice_search_language_auto)
-    }
-    val locale = Locale.forLanguageTag(tag)
-    val sameLanguage = chosen.count { Locale.forLanguageTag(it).language == locale.language }
-    return if (sameLanguage > 1) nativeName(tag)
-    else locale.getDisplayLanguage(locale).capitalizedIn(locale)
+internal fun voiceSearchLanguageCode(tag: String, chosen: List<String>): String {
+    val language = tag.substringBefore('-')
+    val sameLanguage = chosen.count { it.substringBefore('-') == language }
+    return (if (sameLanguage > 1) tag else language).uppercase(Locale.ROOT)
 }
+
+/** The chip's short label: the language's code, or "Auto" for the device language. */
+@Composable
+internal fun voiceSearchLanguageLabel(tag: String, chosen: List<String>): String =
+    if (tag == VoiceSearchLanguageDataStore.DEVICE_LANGUAGE) {
+        stringResource(R.string.voice_search_language_auto)
+    } else {
+        voiceSearchLanguageCode(tag, chosen)
+    }
 
 /** Full name for messages and the screen reader: "中文 (中国)", or "Device language". */
 @Composable
@@ -149,8 +154,12 @@ internal fun VoiceSearchLanguageChip(
         scale = ButtonDefaults.scale(focusedScale = 1f),
         contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.md)
     ) {
-        // The TV Button's content row doesn't fill a fixed height, so center the label ourselves.
-        Box(modifier = Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
+        // The TV Button's content row doesn't fill a fixed size, so center the label ourselves.
+        // Wide enough for "EN-US", so the search box doesn't move when the language changes.
+        Box(
+            modifier = Modifier.fillMaxHeight().widthIn(min = 48.dp),
+            contentAlignment = Alignment.Center
+        ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,

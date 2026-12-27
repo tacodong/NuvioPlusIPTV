@@ -223,8 +223,8 @@ private fun SwitchTile(label: String, note: String?, on: Boolean, requester: Foc
 }
 
 @Composable
-private fun ValueTile(label: String, value: String, onClick: () -> Unit) {
-    MuiFocusBox(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), scale = 1f, ring = false, fill = Mui.Focus, onClick = onClick) { _ ->
+private fun ValueTile(label: String, value: String, requester: FocusRequester? = null, onClick: () -> Unit) {
+    MuiFocusBox(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), scale = 1f, ring = false, requester = requester, fill = Mui.Focus, onClick = onClick) { _ ->
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Mui.Raised.copy(alpha = 0.7f)).padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -256,11 +256,11 @@ private val ORDERS = listOf(
 )
 
 /**
- * The search settings, over the search screen: which tab a search from the guide / from On Demand opens on, how the Live TV results look, their order and the channel preview. Every row
+ * The search settings, over the search screen: the languages voice search listens for, which tab a search from the guide / from On Demand opens on, how the Live TV results look, their order and the channel preview. Every other row
  * writes the same Live TV setting as Settings, so the two always agree.
  */
 @Composable
-internal fun MuiSearchSettingsPanel(model: MuiSearchModel, onClose: () -> Unit) {
+internal fun MuiSearchSettingsPanel(model: MuiSearchModel, voiceLanguages: String, onVoiceLanguages: () -> Unit, onClose: () -> Unit) {
     val s = model.settings
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(60); runCatching { first.requestFocus() } }
@@ -274,8 +274,9 @@ internal fun MuiSearchSettingsPanel(model: MuiSearchModel, onClose: () -> Unit) 
     val order = parseSearchOrder(s.searchOrder)
     val view = s.searchResultsView.takeIf { it == "posters" || it == "list" } ?: "cards"
     MuiSidePanel(title = stringResource(R.string.muisearch_settings_title), onClose = onClose, width = 600.dp) {
+        ValueTile(stringResource(R.string.voice_search_languages_title), voiceLanguages, first, onVoiceLanguages)
         Heading(stringResource(R.string.muisearch_opens_guide))
-        Choices(tabOptions, guideStart, first) { k -> model.update { it.copy(searchStartGuide = k) } }
+        Choices(tabOptions, guideStart) { k -> model.update { it.copy(searchStartGuide = k) } }
         Heading(stringResource(R.string.muisearch_opens_on_demand))
         Choices(tabOptions, onDemandStart) { k -> model.update { it.copy(searchStartOnDemand = k) } }
         Heading(stringResource(R.string.muisearch_results_look))

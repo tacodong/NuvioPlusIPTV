@@ -167,6 +167,18 @@ fun SearchScreen(
     val strVoiceUnavailable = stringResource(R.string.search_voice_unavailable)
     val voiceLanguages by viewModel.voiceSearchLanguages.collectAsState()
     var showVoiceLanguageDialog by remember { mutableStateOf(false) }
+    // The button only has room for a code, so say the language's full name when it's switched.
+    var announceVoiceLanguage by remember { mutableStateOf(false) }
+    val strVoiceLanguageActive = stringResource(
+        R.string.cd_voice_search_language,
+        voiceSearchLanguageName(voiceLanguages.active)
+    )
+    LaunchedEffect(voiceLanguages.active) {
+        if (announceVoiceLanguage) {
+            announceVoiceLanguage = false
+            Toast.makeText(context, strVoiceLanguageActive, Toast.LENGTH_SHORT).show()
+        }
+    }
     val strVoiceLanguageUnsupported = stringResource(
         R.string.voice_search_language_unsupported,
         voiceSearchLanguageName(voiceLanguages.active)
@@ -812,6 +824,7 @@ fun SearchScreen(
                             isVoiceListening = isVoiceListening,
                             onClick = {
                                 if (voiceLanguages.chosen.size > 1) {
+                                    announceVoiceLanguage = true
                                     viewModel.cycleVoiceSearchLanguage()
                                 } else {
                                     showVoiceLanguageDialog = true
@@ -1190,13 +1203,20 @@ fun SearchScreen(
         }
         if (muiSearch != null && muiSearchSettingsOpen) {
             com.nuvio.tv.livetv.mui.MuiTheme {
-                com.nuvio.tv.livetv.mui.MuiSearchSettingsPanel(muiSearch, onClose = {
-                    muiSearchSettingsOpen = false
-                    coroutineScope.launch {
-                        withFrameNanos { }
-                        muiSearchGearFocus.requestFocus()
+                com.nuvio.tv.livetv.mui.MuiSearchSettingsPanel(
+                    model = muiSearch,
+                    voiceLanguages = voiceLanguages.chosen
+                        .map { voiceSearchLanguageLabel(it, voiceLanguages.chosen) }
+                        .joinToString(" · "),
+                    onVoiceLanguages = { showVoiceLanguageDialog = true },
+                    onClose = {
+                        muiSearchSettingsOpen = false
+                        coroutineScope.launch {
+                            withFrameNanos { }
+                            muiSearchGearFocus.requestFocus()
+                        }
                     }
-                })
+                )
             }
         }
     }
