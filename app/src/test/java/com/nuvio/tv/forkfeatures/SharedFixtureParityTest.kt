@@ -8,10 +8,25 @@ package com.nuvio.tv.forkfeatures
 // the test, and so does fixing a listed one: then take it off the list, and update the
 // fork's column in shared/nuvio-fork-features/FEATURES.md.
 
+import com.nuvio.tv.core.tmdb.OriginalLanguageText
+import com.nuvio.tv.core.tmdb.originalEpisodeLocale
+import com.nuvio.tv.core.tmdb.originalLanguageText
+import com.nuvio.tv.core.tmdb.originalLogoLanguages
+import com.nuvio.tv.core.tmdb.pickOriginalLogo
+import com.nuvio.tv.core.tmdb.wantsOriginalSearchText
 import com.nuvio.tv.data.local.AVAILABLE_SUBTITLE_LANGUAGES
 import com.nuvio.tv.data.local.AVAILABLE_TMDB_LANGUAGES
 import com.nuvio.tv.data.local.VoiceSearchLanguageDataStore
 import com.nuvio.tv.data.local.VoiceSearchLanguages
+import com.nuvio.tv.data.remote.api.TmdbCountry
+import com.nuvio.tv.data.remote.api.TmdbDetailsResponse
+import com.nuvio.tv.data.remote.api.TmdbImage
+import com.nuvio.tv.data.remote.api.TmdbTranslation
+import com.nuvio.tv.data.remote.api.TmdbTranslationData
+import com.nuvio.tv.data.remote.api.TmdbTranslationsResponse
+import com.nuvio.tv.domain.model.ContentType
+import com.nuvio.tv.domain.model.OriginalLanguagePreference
+import com.nuvio.tv.domain.model.tmdbOriginalLanguageKey
 import com.nuvio.tv.inMemoryStoreFactory
 import com.nuvio.tv.livetv.ui.LiveTvSearchBridge
 import com.nuvio.tv.livetv.ui.titleMarks
@@ -21,6 +36,8 @@ import com.nuvio.tv.ui.screens.search.VOICE_SEARCH_LANGUAGE_OPTIONS
 import com.nuvio.tv.ui.screens.search.voiceSearchLanguageCode
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import nuvio.forkfeatures.Fixtures
@@ -86,6 +103,80 @@ class SharedFixtureParityTest {
     }
 
     @Test
+    fun originalLanguageApplies() {
+        for (case in originalLanguage.list("applies")) {
+            val actual = wantsOriginalSearchText(case.preference(), case.strOrNull("originalLanguage"), case.str("locale"))
+            assertEquals(case.bool("expected"), actual, case.toString())
+        }
+    }
+
+    @Test
+    fun originalLanguageEpisodeLocale() {
+        for (case in originalLanguage.list("episodeLocale")) {
+            val actual = originalEpisodeLocale(
+                case.preference(), case.strOrNull("originalLanguage"), case.strOrNull("originCountry"), case.str("locale"),
+            )
+            assertEquals(case.strOrNull("expected"), actual, case.toString())
+        }
+    }
+
+    /** TMDB names a movie's title "title" and a show's "name", so each case runs as both. */
+    @Test
+    fun originalLanguageTitlesAndDescriptions() {
+        for (case in originalLanguage.list("text")) for (isMovie in listOf(true, false)) {
+            val originalTitle = case.strOrNull("originalTitle")
+            val details = TmdbDetailsResponse(
+                id = 1,
+                originalTitle = originalTitle.takeIf { isMovie },
+                originalName = originalTitle.takeUnless { isMovie },
+                originalLanguage = case.strOrNull("originalLanguage"),
+                originCountry = case.getValue("originCountries").strings(),
+                productionCountries = case.getValue("productionCountries").strings().map { TmdbCountry(iso31661 = it) },
+                translations = TmdbTranslationsResponse(translations = case.list("translations").map {
+                    val title = it.strOrNull("title")
+                    TmdbTranslation(
+                        iso6391 = it.strOrNull("language"),
+                        iso31661 = it.strOrNull("region"),
+                        data = TmdbTranslationData(
+                            title = title.takeIf { isMovie },
+                            name = title.takeUnless { isMovie },
+                            overview = it.strOrNull("overview"),
+                        ),
+                    )
+                }),
+            )
+            val expected = case.getValue("expected").takeUnless { it is JsonNull }?.let {
+                val text = case.obj("expected")
+                OriginalLanguageText(text.strOrNull("title"), text.strOrNull("overview"))
+            }
+            val actual = originalLanguageText(details, isMovie, case.str("locale"), case.preference())
+            assertEquals(expected, actual, "${case.str("note")} (movie=$isMovie)")
+        }
+    }
+
+    @Test
+    fun originalLanguageLogos() {
+        for (case in originalLanguage.list("logoLanguages")) {
+            assertEquals(case.getValue("expected").strings(), originalLogoLanguages(case.str("originalLanguage")))
+        }
+        for (case in originalLanguage.list("pickLogo")) {
+            val logos = case.list("logos").map {
+                TmdbImage(it.strOrNull("path"), it.strOrNull("language"), it.strOrNull("region"), it.strOrNull("rating")?.toDouble())
+            }
+            val actual = pickOriginalLogo(logos, case.str("originalLanguage"), case.str("locale"))
+            assertEquals(case.strOrNull("expected"), actual, case.toString())
+        }
+    }
+
+    @Test
+    fun originalLanguageTitleKeys() {
+        for (case in originalLanguage.list("titleKey")) {
+            val type = if (case.bool("isSeries")) ContentType.SERIES else ContentType.MOVIE
+            assertEquals(case.str("expected"), tmdbOriginalLanguageKey(case.str("tmdbId"), type))
+        }
+    }
+
+    @Test
     fun voiceSearchLanguageOptions() {
         assertEquals(voice.getValue("options").strings(), VOICE_SEARCH_LANGUAGE_OPTIONS)
     }
@@ -123,6 +214,12 @@ class SharedFixtureParityTest {
             assertEquals(case.str("nextActive"), store.languages.first().active, case.toString())
         }
     }
+
+    private val originalLanguage get() = Fixtures.read("multi-language", "original-language.json")
+
+    /** The fixtures' null means the option is off, [] that every language is picked. */
+    private fun JsonObject.preference(): OriginalLanguagePreference? =
+        getValue("languages").takeUnless { it is JsonNull }?.let { OriginalLanguagePreference(it.strings()) }
 
     private val voice get() = Fixtures.read("voice-search-languages", "voice-search-languages.json")
 
