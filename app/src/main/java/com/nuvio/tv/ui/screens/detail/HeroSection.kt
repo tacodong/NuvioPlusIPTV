@@ -131,7 +131,7 @@ fun HeroContentSection(
     onRateClick: () -> Unit = {},
     trailerAvailable: Boolean = false,
     onTrailerClick: () -> Unit = {},
-    originalLanguageOptedOut: Boolean? = null,
+    originalLanguageOptedOut: Boolean? = null, // Live TV (fork)
     onToggleOriginalLanguage: () -> Unit = {},
     showRandomEpisodeButton: Boolean = false,
     episodeShuffle: com.nuvio.tv.domain.model.EpisodeShuffleSettings = com.nuvio.tv.domain.model.EpisodeShuffleSettings(),
@@ -376,7 +376,7 @@ fun HeroContentSection(
                             )
                         }
 
-                        // Highlighted while the title shows in its original language.
+                        // Live TV (fork): highlighted while the title shows in its original language.
                         if (originalLanguageOptedOut != null) {
                             ActionIconButton(
                                 icon = Icons.Default.Language,

@@ -148,7 +148,7 @@ class FolderDetailViewModel @Inject constructor(
 
     private var movieWatchedJob: Job? = null
     private var enrichFocusJob: Job? = null
-    private val originalLanguageBases = java.util.concurrent.ConcurrentHashMap<String, Pair<String, MetaPreview>>()
+    private val originalLanguageBases = java.util.concurrent.ConcurrentHashMap<String, Pair<String, MetaPreview>>() // Live TV (fork)
     private val enrichedItemIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val backgroundMetaPrefetchedIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val _enrichingItemId = MutableStateFlow<String?>(null)
@@ -200,7 +200,7 @@ class FolderDetailViewModel @Inject constructor(
         posterOptions.bind(viewModelScope)
         loadFolder()
         observeWatchedStatusCombined()
-        viewModelScope.launch {
+        viewModelScope.launch { // Live TV (fork)
             var previous = tmdbSettingsDataStore.settings.value.originalLanguageOptOut
             tmdbSettingsDataStore.settings.map { it.originalLanguageOptOut }.distinctUntilChanged().collect { optedOut ->
                 val changed = (previous - optedOut) + (optedOut - previous)
@@ -1334,14 +1334,14 @@ class FolderDetailViewModel @Inject constructor(
             if (tmdbEnabled) {
                 val tmdbId = runCatching { tmdbService.ensureTmdbId(item.id, item.apiType) }.getOrNull()
                 if (tmdbId != null) {
-                    if (tmdbSettings.originalLanguagePreference != null) {
+                    if (tmdbSettings.originalLanguagePreference != null) { // Live TV (fork)
                         originalLanguageBases.putIfAbsent(item.id, tmdbOriginalLanguageKey(tmdbId, item.type) to item)
                     }
                     enrichment = runCatching {
                         tmdbMetadataService.fetchEnrichment(
                             tmdbId = tmdbId,
                             contentType = item.type,
-                            language = tmdbSettings.language,
+                            language = tmdbSettings.language, // Live TV (fork)
                             originalLanguagePreference = tmdbSettings.originalLanguagePreferenceFor(tmdbId, item.type)
                         )
                     }.getOrNull()
@@ -1660,14 +1660,14 @@ class FolderDetailViewModel @Inject constructor(
                 if (tmdbEnabled) {
                     val tmdbId = runCatching { tmdbService.ensureTmdbId(item.id, item.apiType) }.getOrNull()
                     if (tmdbId != null) {
-                        if (tmdbSettings.originalLanguagePreference != null) {
+                        if (tmdbSettings.originalLanguagePreference != null) { // Live TV (fork)
                             originalLanguageBases.putIfAbsent(item.id, tmdbOriginalLanguageKey(tmdbId, item.type) to item)
                         }
                         val enrichment = runCatching {
                             tmdbMetadataService.fetchEnrichment(
                                 tmdbId = tmdbId,
                                 contentType = item.type,
-                                language = tmdbSettings.language,
+                                language = tmdbSettings.language, // Live TV (fork)
                                 originalLanguagePreference = tmdbSettings.originalLanguagePreferenceFor(tmdbId, item.type)
                             )
                         }.getOrNull()

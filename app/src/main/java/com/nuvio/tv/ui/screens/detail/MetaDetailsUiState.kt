@@ -29,7 +29,7 @@ enum class CommentsMode {
 data class MetaDetailsUiState(
     val isLoading: Boolean = true,
     val meta: Meta? = null,
-    val originalLanguageOptedOut: Boolean? = null,
+    val originalLanguageOptedOut: Boolean? = null, // Live TV (fork)
     val originalLanguageTogglePending: Boolean = false,
     val error: String? = null,
     val selectedSeason: Int = 1,
@@ -107,7 +107,7 @@ data class MetaDetailsUiState(
 )
 
 sealed class MetaDetailsEvent {
-    data object OnToggleOriginalLanguage : MetaDetailsEvent()
+    data object OnToggleOriginalLanguage : MetaDetailsEvent() // Live TV (fork)
     data class OnSeasonSelected(val season: Int) : MetaDetailsEvent()
     data class OnEpisodeClick(val video: Video) : MetaDetailsEvent()
     data class OnCommentsModeSelected(val mode: CommentsMode) : MetaDetailsEvent()

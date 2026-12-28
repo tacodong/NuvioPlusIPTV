@@ -444,7 +444,7 @@ class MetaDetailsViewModel @Inject constructor(
             MetaDetailsEvent.OnPlayClick -> { /* Start playback */ }
             MetaDetailsEvent.OnToggleLibrary -> toggleLibrary()
             MetaDetailsEvent.OnRetry -> loadMeta()
-            MetaDetailsEvent.OnToggleOriginalLanguage -> toggleOriginalLanguage()
+            MetaDetailsEvent.OnToggleOriginalLanguage -> toggleOriginalLanguage() // Live TV (fork)
             MetaDetailsEvent.OnRetryComments -> _uiState.value.meta?.let { loadComments(it, forceRefresh = true) }
             MetaDetailsEvent.OnLoadMoreComments -> loadMoreComments()
             is MetaDetailsEvent.OnCommentSelected -> openCommentOverlay(event.review)
@@ -856,12 +856,12 @@ class MetaDetailsViewModel @Inject constructor(
         }
     }
 
-    private var addonMetaForLanguageToggle: Meta? = null
+    private var addonMetaForLanguageToggle: Meta? = null // Live TV (fork)
     private var originalLanguageKey: String? = null
 
     private fun loadMeta() {
         viewModelScope.launch {
-            addonMetaForLanguageToggle = null
+            addonMetaForLanguageToggle = null // Live TV (fork)
             originalLanguageKey = null
             cancelCommentsRequests()
             val mdbListSettings = mdbListSettingsDataStore.settings.first()
@@ -877,7 +877,7 @@ class MetaDetailsViewModel @Inject constructor(
                     mdbListRatings = null,
                     isMdbListRatingsActive = isMdbListActive,
                     tmdbRating = null,
-                    originalLanguageOptedOut = null,
+                    originalLanguageOptedOut = null, // Live TV (fork)
                     moreLikeThis = emptyList(),
                     moreLikeThisSource = null,
                     collection = emptyList(),
@@ -988,10 +988,10 @@ class MetaDetailsViewModel @Inject constructor(
         val enrichment = tmdbMetadataService.fetchEnrichment(
             tmdbId = tmdbId.toString(),
             contentType = type,
-            language = settings.language,
+            language = settings.language, // Live TV (fork)
             originalLanguagePreference = settings.originalLanguagePreferenceFor(tmdbId.toString(), type)
         ) ?: return false
-        applyMetaWithEnrichment(buildTmdbFallbackMeta(type, tmdbId, enrichment, settings), tmdbFallback = true)
+        applyMetaWithEnrichment(buildTmdbFallbackMeta(type, tmdbId, enrichment, settings), tmdbFallback = true) // Live TV (fork)
         return true
     }
 
@@ -1000,41 +1000,44 @@ class MetaDetailsViewModel @Inject constructor(
         tmdbId: Int,
         enrichment: TmdbEnrichment,
         settings: TmdbSettings
-    ): Meta = Meta(
-        id = itemId,
-        type = type,
-        rawType = itemType,
-        name = enrichment.localizedTitle ?: enrichment.originalTitle
-            ?: context.getString(R.string.detail_tmdb_fallback_title, tmdbId),
-        poster = enrichment.poster,
-        posterShape = com.nuvio.tv.domain.model.PosterShape.POSTER,
-        background = enrichment.backdrop,
-        logo = enrichment.logo,
-        description = enrichment.description,
-        releaseInfo = enrichment.releaseInfo,
-        status = enrichment.status,
-        imdbRating = enrichment.rating?.toFloat(),
-        genres = enrichment.genres,
-        runtime = enrichment.runtimeMinutes?.toString(),
-        director = enrichment.director,
-        writer = enrichment.writer,
-        cast = enrichment.castMembers.map { it.name },
-        castMembers = enrichment.castMembers,
-        videos = emptyList(),
-        productionCompanies = enrichment.productionCompanies,
-        networks = enrichment.networks,
-        ageRating = enrichment.ageRating,
-        country = enrichment.countries?.joinToString(", "),
-        awards = null,
-        language = enrichment.language,
-        links = emptyList(),
-        // Honor the "Disable Trailers in TMDB Enrichment" toggle even on
-        // this synthetic fallback meta (issue #1647). The main enrichment
-        // merge at the bottom of applyMetaWithEnrichment already gates on
-        // settings.useTrailers; without the same gate here, the fallback
-        // path would smuggle TMDB trailers in unconditionally.
-        trailers = if (settings.useTrailers) enrichment.trailers else emptyList()
-    )
+    ): Meta {
+        val meta = Meta(
+            id = itemId,
+            type = type,
+            rawType = itemType,
+            name = enrichment.localizedTitle ?: enrichment.originalTitle
+                ?: context.getString(R.string.detail_tmdb_fallback_title, tmdbId),
+            poster = enrichment.poster,
+            posterShape = com.nuvio.tv.domain.model.PosterShape.POSTER,
+            background = enrichment.backdrop,
+            logo = enrichment.logo,
+            description = enrichment.description,
+            releaseInfo = enrichment.releaseInfo,
+            status = enrichment.status,
+            imdbRating = enrichment.rating?.toFloat(),
+            genres = enrichment.genres,
+            runtime = enrichment.runtimeMinutes?.toString(),
+            director = enrichment.director,
+            writer = enrichment.writer,
+            cast = enrichment.castMembers.map { it.name },
+            castMembers = enrichment.castMembers,
+            videos = emptyList(),
+            productionCompanies = enrichment.productionCompanies,
+            networks = enrichment.networks,
+            ageRating = enrichment.ageRating,
+            country = enrichment.countries?.joinToString(", "),
+            awards = null,
+            language = enrichment.language,
+            links = emptyList(),
+            // Honor the "Disable Trailers in TMDB Enrichment" toggle even on
+            // this synthetic fallback meta (issue #1647). The main enrichment
+            // merge at the bottom of applyMetaWithEnrichment already gates on
+            // settings.useTrailers; without the same gate here, the fallback
+            // path would smuggle TMDB trailers in unconditionally.
+            trailers = if (settings.useTrailers) enrichment.trailers else emptyList()
+        )
+        return meta // Live TV (fork)
+    }
 
     private suspend fun resolveMetaLookupId(itemId: String, itemType: String): String {
         val raw = itemId.trim()
@@ -1145,7 +1148,7 @@ class MetaDetailsViewModel @Inject constructor(
         }
     }
 
-    private suspend fun applyMetaWithEnrichment(meta: Meta, tmdbFallback: Boolean = false) {
+    private suspend fun applyMetaWithEnrichment(meta: Meta, tmdbFallback: Boolean = false) { // Live TV (fork)
         addonMetaForLanguageToggle = meta.takeUnless { tmdbFallback || isServerItem }
         if (!isServerItem) loadMoreLikeThisAsync(meta)
         val enriched = if (isServerItem) meta else enrichMeta(meta)
@@ -1711,7 +1714,7 @@ class MetaDetailsViewModel @Inject constructor(
         }
     }
 
-    private fun toggleOriginalLanguage() {
+    private fun toggleOriginalLanguage() { // Live TV (fork)
         val key = originalLanguageKey ?: return
         val optedOut = _uiState.value.originalLanguageOptedOut ?: return
         if (_uiState.value.originalLanguageTogglePending || _uiState.value.isLoading) return
@@ -1764,15 +1767,15 @@ class MetaDetailsViewModel @Inject constructor(
 
         val isSeries = isSeriesLikeType(meta.apiType)
         val needsEpisodes = (settings.useEpisodes || settings.useSeasonPosters) && isSeries
-        val preference = settings.originalLanguagePreferenceFor(tmdbId, tmdbContentType)
+        val preference = settings.originalLanguagePreferenceFor(tmdbId, tmdbContentType) // Live TV (fork)
 
-        // Keep the ordinary path parallel; original episode text needs the show's language first.
+        // Live TV (fork): keep the ordinary path parallel; original episode text needs the show's language first.
         val (enrichment, episodeMap) = coroutineScope {
             val main = async(Dispatchers.IO) {
                 tmdbMetadataService.fetchEnrichment(
                     tmdbId = tmdbId,
                     contentType = tmdbContentType,
-                    language = settings.language,
+                    language = settings.language, // Live TV (fork)
                     originalLanguagePreference = preference
                 )
             }
@@ -1782,7 +1785,7 @@ class MetaDetailsViewModel @Inject constructor(
                     tmdbMetadataService.fetchEpisodeEnrichment(
                         tmdbId = tmdbId,
                         seasonNumbers = seasonNumbers,
-                        language = settings.language,
+                        language = settings.language, // Live TV (fork)
                         originalLanguagePreference = preference.takeIf { settings.useEpisodes },
                         show = if (preference != null && settings.useEpisodes) main.await() else null
                     )
@@ -1791,7 +1794,7 @@ class MetaDetailsViewModel @Inject constructor(
             main.await() to episodes?.await()
         }
 
-        originalLanguageKey = tmdbOriginalLanguageKey(tmdbId, tmdbContentType).takeIf {
+        originalLanguageKey = tmdbOriginalLanguageKey(tmdbId, tmdbContentType).takeIf { // Live TV (fork)
             wantsOriginalSearchText(settings.originalLanguagePreference, enrichment?.language, settings.language) ||
                 (settingsOverride != null && enrichment == null && it == originalLanguageKey &&
                     settings.originalLanguagePreference != null)

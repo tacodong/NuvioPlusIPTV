@@ -55,7 +55,7 @@ fun TmdbSettingsContent(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showLanguageDialog by remember { mutableStateOf(false) }
-    var showOriginalLanguagesDialog by remember(uiState.enabled, uiState.preferOriginalLanguage) { mutableStateOf(false) }
+    var showOriginalLanguagesDialog by remember(uiState.enabled, uiState.preferOriginalLanguage) { mutableStateOf(false) } // Live TV (fork)
 
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -138,7 +138,7 @@ fun TmdbSettingsContent(
                     )
                 }
 
-                if (uiState.enabled) {
+                if (uiState.enabled) { // Live TV (fork)
                     item(key = "tmdb_prefer_original_language") {
                         SettingsToggleRow(
                             title = stringResource(R.string.tmdb_prefer_original_language_title),
@@ -293,7 +293,7 @@ fun TmdbSettingsContent(
         }
     }
 
-    if (showOriginalLanguagesDialog) {
+    if (showOriginalLanguagesDialog) { // Live TV (fork)
         val options = (AVAILABLE_TMDB_LANGUAGES.map { it.code } + uiState.originalLanguageOnly)
             .let(::normalizeOriginalLanguageOnly)
             .map { code ->

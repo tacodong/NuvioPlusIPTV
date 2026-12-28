@@ -730,7 +730,7 @@ internal class PostPlayRecommendationController(
                     tmdbMetadataService.fetchEnrichment(
                         tmdbId = tmdbId,
                         contentType = candidateContentType,
-                        language = settings.language,
+                        language = settings.language, // Live TV (fork)
                         originalLanguagePreference = settings.originalLanguagePreferenceFor(tmdbId, candidateContentType)
                     )
                 }

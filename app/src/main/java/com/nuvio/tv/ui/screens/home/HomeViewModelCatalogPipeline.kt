@@ -240,7 +240,7 @@ internal fun HomeViewModel.observeTmdbSettingsPipeline() {
         tmdbSettingsDataStore.settings
             .collectLatest { settings ->
                 val settingsChanged = currentTmdbSettings != settings
-                val languageChanged = currentTmdbSettings.language != settings.language ||
+                val languageChanged = currentTmdbSettings.language != settings.language || // Live TV (fork)
                     currentTmdbSettings.originalLanguagePreference != settings.originalLanguagePreference ||
                     currentTmdbSettings.originalLanguageOptOut != settings.originalLanguageOptOut
                 currentTmdbSettings = settings
@@ -257,7 +257,7 @@ internal fun HomeViewModel.observeTmdbSettingsPipeline() {
                     _enrichedPreviews.value = emptyMap()
                     _lastEnrichedPreview.value = null
                     clearEnrichmentFailures()
-                    cwEnrichedNextUpOverlay.clear()
+                    cwEnrichedNextUpOverlay.clear() // Live TV (fork)
                     cwDiskSeededNextUpOverlayIds.clear()
                     cwEnrichedInProgressOverlay.clear()
                     cwPipelineRefreshTrigger.value++

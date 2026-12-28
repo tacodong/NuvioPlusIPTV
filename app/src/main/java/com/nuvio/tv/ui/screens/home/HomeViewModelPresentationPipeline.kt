@@ -773,7 +773,7 @@ internal fun HomeViewModel.onItemFocusPipeline(item: MetaPreview) {
                         tmdbMetadataService.fetchEnrichment(
                             tmdbId = tmdbId,
                             contentType = item.type,
-                            language = currentTmdbSettings.language,
+                            language = currentTmdbSettings.language, // Live TV (fork)
                             originalLanguagePreference = currentTmdbSettings.originalLanguagePreferenceFor(tmdbId, item.type)
                         )
                     }.getOrNull()
@@ -888,7 +888,7 @@ internal fun HomeViewModel.preloadAdjacentItemPipeline(item: MetaPreview) {
                         tmdbMetadataService.fetchEnrichment(
                             tmdbId = tmdbId,
                             contentType = item.type,
-                            language = currentTmdbSettings.language,
+                            language = currentTmdbSettings.language, // Live TV (fork)
                             originalLanguagePreference = currentTmdbSettings.originalLanguagePreferenceFor(tmdbId, item.type)
                         )
                     }.getOrNull()
@@ -1239,6 +1239,7 @@ internal fun HomeViewModel.heroEnrichmentSignaturePipeline(
         append(settings.enabled)
         append(':')
         append(settings.language)
+        settings.originalLanguagePreference?.let { append(it.languages).append(settings.originalLanguageOptOut) } // Live TV (fork)
         append(':')
         append(settings.useArtwork)
         append(':')

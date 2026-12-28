@@ -26,7 +26,7 @@ class TmdbSettingsDataStore @Inject constructor(
     private val profileManager: ProfileManager
 ) {
     companion object {
-        internal const val FEATURE = "tmdb_settings"
+        internal const val FEATURE = "tmdb_settings" // Live TV (fork)
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -37,7 +37,7 @@ class TmdbSettingsDataStore @Inject constructor(
     private val enabledKey = booleanPreferencesKey("tmdb_enabled")
     private val modernHomeEnabledKey = booleanPreferencesKey("tmdb_modern_home_enabled")
     private val enrichContinueWatchingKey = booleanPreferencesKey("tmdb_enrich_continue_watching")
-    private val preferOriginalLanguageKey = booleanPreferencesKey("tmdb_prefer_original_language")
+    private val preferOriginalLanguageKey = booleanPreferencesKey("tmdb_prefer_original_language") // Live TV (fork)
     private val originalLanguageOnlyKey = stringSetPreferencesKey("tmdb_original_language_only")
     private val originalLanguageOptOutKey = stringSetPreferencesKey("tmdb_original_language_opt_out")
     private val languageKey = stringPreferencesKey("tmdb_language")
@@ -60,7 +60,7 @@ class TmdbSettingsDataStore @Inject constructor(
                 modernHomeEnabled = prefs[modernHomeEnabledKey] ?: false,
                 enrichContinueWatching = prefs[enrichContinueWatchingKey] ?: true,
                 language = prefs[languageKey] ?: "en",
-                preferOriginalLanguage = prefs[preferOriginalLanguageKey] ?: false,
+                preferOriginalLanguage = prefs[preferOriginalLanguageKey] ?: false, // Live TV (fork)
                 originalLanguageOnly = normalizeOriginalLanguageOnly(prefs[originalLanguageOnlyKey].orEmpty()),
                 originalLanguageOptOut = prefs[originalLanguageOptOutKey].orEmpty(),
                 useArtwork = prefs[useArtworkKey] ?: true,
@@ -94,7 +94,7 @@ class TmdbSettingsDataStore @Inject constructor(
         store().edit { it[languageKey] = language.ifBlank { "en" } }
     }
 
-    suspend fun setPreferOriginalLanguage(enabled: Boolean) {
+    suspend fun setPreferOriginalLanguage(enabled: Boolean) { // Live TV (fork)
         store().edit { it[preferOriginalLanguageKey] = enabled }
     }
 

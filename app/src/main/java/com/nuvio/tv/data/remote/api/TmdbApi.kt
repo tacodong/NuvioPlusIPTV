@@ -46,7 +46,7 @@ interface TmdbApi {
     suspend fun getMovieDetails(
         @Path("movie_id") movieId: Int,
         @Query("api_key") apiKey: String,
-        @Query("language") language: String? = null,
+        @Query("language") language: String? = null, // Live TV (fork)
         @Query("append_to_response") appendToResponse: String? = null
     ): Response<TmdbDetailsResponse>
 
@@ -54,7 +54,7 @@ interface TmdbApi {
     suspend fun getTvDetails(
         @Path("tv_id") tvId: Int,
         @Query("api_key") apiKey: String,
-        @Query("language") language: String? = null,
+        @Query("language") language: String? = null, // Live TV (fork)
         @Query("append_to_response") appendToResponse: String? = null
     ): Response<TmdbDetailsResponse>
 
@@ -352,14 +352,14 @@ data class TmdbTranslationsResponse(
 
 @JsonClass(generateAdapter = true)
 data class TmdbTranslation(
-    @Json(name = "iso_639_1") val iso6391: String? = null,
+    @Json(name = "iso_639_1") val iso6391: String? = null, // Live TV (fork)
     @Json(name = "iso_3166_1") val iso31661: String? = null,
     @Json(name = "data") val data: TmdbTranslationData? = null
 )
 
 @JsonClass(generateAdapter = true)
 data class TmdbTranslationData(
-    @Json(name = "title") val title: String? = null,
+    @Json(name = "title") val title: String? = null, // Live TV (fork)
     @Json(name = "name") val name: String? = null,
     @Json(name = "overview") val overview: String? = null
 )
@@ -446,7 +446,7 @@ data class TmdbDetailsResponse(
     @Json(name = "last_air_date") val lastAirDate: String? = null,
     @Json(name = "status") val status: String? = null,
     @Json(name = "belongs_to_collection") val belongsToCollection: TmdbCollectionSummary? = null,
-    @Json(name = "seasons") val seasons: List<TmdbSeasonSummary>? = null,
+    @Json(name = "seasons") val seasons: List<TmdbSeasonSummary>? = null, // Live TV (fork)
     @Json(name = "translations") val translations: TmdbTranslationsResponse? = null
 )
 
@@ -586,7 +586,7 @@ data class TmdbTvContentRatingItem(
 data class TmdbImage(
     @Json(name = "file_path") val filePath: String? = null,
     @Json(name = "iso_639_1") val iso6391: String? = null,
-    @Json(name = "iso_3166_1") val iso31661: String? = null,
+    @Json(name = "iso_3166_1") val iso31661: String? = null, // Live TV (fork)
     @Json(name = "vote_average") val voteAverage: Double? = null
 )
 

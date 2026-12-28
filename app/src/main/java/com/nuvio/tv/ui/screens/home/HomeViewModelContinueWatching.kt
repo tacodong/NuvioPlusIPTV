@@ -1491,16 +1491,16 @@ private suspend fun HomeViewModel.resolveCurrentEpisodeDescription(
                 val tmdbId = resolveTmdbIdForNextUp(progress, meta, debug)
                 if (tmdbId != null) {
                     val tmdbStartedAtMs = SystemClock.elapsedRealtime()
-                    val settings = currentTmdbSettings
+                    val settings = currentTmdbSettings // Live TV (fork)
                     val preference = settings.originalLanguagePreferenceFor(tmdbId, ContentType.SERIES)
                     val tmdbOverview = runCatching {
-                        val show = if (preference != null) {
+                        val show = if (preference != null) { // Live TV (fork)
                             tmdbMetadataService.fetchEnrichment(tmdbId, ContentType.SERIES, settings.language, preference)
                         } else null
                         tmdbMetadataService.fetchEpisodeEnrichment(
                             tmdbId = tmdbId,
                             seasonNumbers = listOf(season),
-                            language = settings.language,
+                            language = settings.language, // Live TV (fork)
                             originalLanguagePreference = preference,
                             show = show
                         )[season to episode]?.overview
@@ -3219,10 +3219,10 @@ private suspend fun HomeViewModel.resolveContinueWatchingTmdbData(
     episode: Int,
     debug: CwDebugSession? = null
 ): NextUpTmdbData? {
-    val settings = currentTmdbSettings
+    val settings = currentTmdbSettings // Live TV (fork)
     if (!settings.enabled) return null
     val tmdbId = resolveTmdbIdForNextUp(progress, meta, debug) ?: return null
-    val language = settings.language
+    val language = settings.language // Live TV (fork)
 
     if (!isSeriesTypeCW(progress.contentType)) {
         val startedAtMs = SystemClock.elapsedRealtime()
@@ -3233,7 +3233,7 @@ private suspend fun HomeViewModel.resolveContinueWatchingTmdbData(
                     tmdbMetadataService.fetchEnrichment(
                         tmdbId = tmdbId,
                         contentType = ContentType.MOVIE,
-                        language = language,
+                        language = language, // Live TV (fork)
                         originalLanguagePreference = settings.originalLanguagePreferenceFor(tmdbId, ContentType.MOVIE)
                     )
                 }.getOrNull()
@@ -3267,19 +3267,19 @@ private suspend fun HomeViewModel.resolveContinueWatchingTmdbData(
 
     val episodeStartedAtMs = SystemClock.elapsedRealtime()
 
-    val preference = settings.originalLanguagePreferenceFor(tmdbId, ContentType.SERIES)
+    val preference = settings.originalLanguagePreferenceFor(tmdbId, ContentType.SERIES) // Live TV (fork)
     val (episodeMeta, showMeta) = coroutineScope {
         val showDeferred = async {
             runCatching {
                 tmdbMetadataService.fetchEnrichment(
                     tmdbId = tmdbId,
                     contentType = ContentType.SERIES,
-                    language = language,
+                    language = language, // Live TV (fork)
                     originalLanguagePreference = preference
                 )
             }.getOrNull()
         }
-        val episodeDeferred = async {
+        val episodeDeferred = async { // Live TV (fork)
             runCatching {
                 tmdbMetadataService.fetchEpisodeEnrichment(
                     tmdbId = tmdbId,

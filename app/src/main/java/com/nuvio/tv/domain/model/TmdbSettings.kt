@@ -26,7 +26,7 @@ data class TmdbSettings(
     // Group: Recommendations (more like this)
     val useMoreLikeThis: Boolean = true,
     // Group: Collections
-    val useCollections: Boolean = true,
+    val useCollections: Boolean = true, // Live TV (fork)
     val preferOriginalLanguage: Boolean = false,
     val originalLanguageOnly: List<String> = emptyList(),
     val originalLanguageOptOut: Set<String> = emptySet()

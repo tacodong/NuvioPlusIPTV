@@ -112,12 +112,12 @@ class TmdbMetadataService(
     suspend fun fetchEnrichment(
         tmdbId: String,
         contentType: ContentType,
-        language: String = "en",
+        language: String = "en", // Live TV (fork)
         originalLanguagePreference: OriginalLanguagePreference? = null
     ): TmdbEnrichment? =
         withContext(ioDispatcher) {
             val normalizedLanguage = normalizeTmdbLanguage(language)
-            val cacheKey = "$tmdbId:${contentType.name}:$normalizedLanguage" +
+            val cacheKey = "$tmdbId:${contentType.name}:$normalizedLanguage" + // Live TV (fork)
                 originalLanguagePreference.enrichmentCacheSuffix()
             enrichmentCache[cacheKey]?.let { return@withContext it }
             enrichmentInFlight[cacheKey]?.let { return@withContext it.await() }
@@ -140,12 +140,12 @@ class TmdbMetadataService(
                     append(",en,null")
                 }
 
-                val appendToResponse = if (originalLanguagePreference != null) "translations" else null
+                val appendToResponse = if (originalLanguagePreference != null) "translations" else null // Live TV (fork)
                 // Only opted-in artwork requests need to wait for the title's original language.
                 val (details, credits, images, ageRating, altTitles, trailers) = coroutineScope {
                     val detailsDeferred = async {
                         when (tmdbType) {
-                            "tv" -> tmdbApi.getTvDetails(numericId, TMDB_API_KEY, normalizedLanguage, appendToResponse)
+                            "tv" -> tmdbApi.getTvDetails(numericId, TMDB_API_KEY, normalizedLanguage, appendToResponse) // Live TV (fork)
                             else -> tmdbApi.getMovieDetails(numericId, TMDB_API_KEY, normalizedLanguage, appendToResponse)
                         }.body()
                     }
@@ -159,14 +159,14 @@ class TmdbMetadataService(
                         }
                     }
                     val imagesDeferred = async {
-                        val original = if (originalLanguagePreference != null) {
+                        val original = if (originalLanguagePreference != null) { // Live TV (fork)
                             detailsDeferred.await()?.originalLanguage?.takeIf { it.isNotBlank() }
                         } else null
                         val imageLanguages = original?.let {
                             (originalLogoLanguages(it) + includeImageLanguage.split(',')).distinct().joinToString(",")
                         } ?: includeImageLanguage
                         when (tmdbType) {
-                            "tv" -> tmdbApi.getTvImages(numericId, TMDB_API_KEY, imageLanguages)
+                            "tv" -> tmdbApi.getTvImages(numericId, TMDB_API_KEY, imageLanguages) // Live TV (fork)
                             else -> tmdbApi.getMovieImages(numericId, TMDB_API_KEY, imageLanguages)
                         }.body()
                     }
@@ -350,7 +350,7 @@ class TmdbMetadataService(
                 val collectionId = details?.belongsToCollection?.id
                 val collectionName = details?.belongsToCollection?.name
 
-                val originalText = details?.let {
+                val originalText = details?.let { // Live TV (fork)
                     originalLanguageText(it, tmdbType == "movie", normalizedLanguage, originalLanguagePreference)
                 }
                 val preferOriginalLogo = originalText?.title != null && originalText.title != (localizedTitle ?: rawLocalizedTitle)
@@ -527,7 +527,7 @@ class TmdbMetadataService(
                 }
 
                 val enrichment = TmdbEnrichment(
-                    localizedTitle = originalText?.title ?: localizedTitle,
+                    localizedTitle = originalText?.title ?: localizedTitle, // Live TV (fork)
                     description = originalText?.overview ?: description,
                     genres = genres,
                     backdrop = backdrop,
@@ -547,7 +547,7 @@ class TmdbMetadataService(
                     status = status,
                     countries = countries,
                     language = language,
-                    originCountry = details?.originCountry?.firstOrNull { it.isNotBlank() },
+                    originCountry = details?.originCountry?.firstOrNull { it.isNotBlank() }, // Live TV (fork)
                     collectionId = collectionId,
                     collectionName = collectionName,
                     originalTitle = originalTitle,
@@ -659,19 +659,19 @@ class TmdbMetadataService(
     suspend fun fetchEpisodeEnrichment(
         tmdbId: String,
         seasonNumbers: List<Int>,
-        language: String = "en",
+        language: String = "en", // Live TV (fork)
         originalLanguagePreference: OriginalLanguagePreference? = null,
         show: TmdbEnrichment? = null
     ): Map<Pair<Int, Int>, TmdbEpisodeEnrichment> = withContext(ioDispatcher) {
         val numericId = tmdbId.toIntOrNull() ?: return@withContext emptyMap()
         val normalizedLanguage = normalizeTmdbLanguage(language)
-        val originalLocale = originalEpisodeLocale(
+        val originalLocale = originalEpisodeLocale( // Live TV (fork)
             originalLanguagePreference, show?.language, show?.originCountry, normalizedLanguage
         )
         val semaphore = Semaphore(TMDB_SEASON_REQUEST_CONCURRENCY)
         val seasonResults = coroutineScope {
             seasonNumbers.distinct().map { season ->
-                async { fetchEpisodeSeason(EpisodeSeasonKey(numericId, season, normalizedLanguage, originalLocale), semaphore) }
+                async { fetchEpisodeSeason(EpisodeSeasonKey(numericId, season, normalizedLanguage, originalLocale), semaphore) } // Live TV (fork)
             }.awaitAll()
         }
         buildMap {
@@ -700,7 +700,7 @@ class TmdbMetadataService(
         }
     }
 
-    private suspend fun fetchOriginalEpisodes(key: EpisodeSeasonKey, locale: String): Map<Int?, TmdbEpisode>? =
+    private suspend fun fetchOriginalEpisodes(key: EpisodeSeasonKey, locale: String): Map<Int?, TmdbEpisode>? = // Live TV (fork)
         try {
             tmdbApi.getTvSeasonDetails(key.tmdbId, key.season, TMDB_API_KEY, locale)
                 .takeIf { it.isSuccessful }
@@ -726,16 +726,16 @@ class TmdbMetadataService(
             val seasonPoster = body?.posterPath
                 ?.takeIf { it.isNotBlank() }
                 ?.let { "https://image.tmdb.org/t/p/w500$it" }
-            // Null when the request failed: the display-language text shows and the next call tries again.
+            // Live TV (fork): null when the request failed: the display-language text shows and the next call tries again.
             val originalEpisodes = if (key.originalLocale != null && !body?.episodes.isNullOrEmpty()) {
                 fetchOriginalEpisodes(key, key.originalLocale)
             } else emptyMap()
             val result = body?.episodes.orEmpty().mapNotNull { episode ->
                 val episodeNumber = episode.episodeNumber ?: return@mapNotNull null
-                (key.season to episodeNumber) to episode.toEnrichment(seasonPoster, originalEpisodes?.get(episodeNumber))
+                (key.season to episodeNumber) to episode.toEnrichment(seasonPoster, originalEpisodes?.get(episodeNumber)) // Live TV (fork)
             }.toMap()
             if (result.isNotEmpty()) {
-                if (originalEpisodes != null) cacheSeason(key, result)
+                if (originalEpisodes != null) cacheSeason(key, result) // Live TV (fork)
                 request.complete(result)
             }
             return result
@@ -1766,7 +1766,7 @@ data class TmdbEnrichment(
     val collectionName: String?,
     val originalTitle: String? = null,
     val alternativeTitles: List<String> = emptyList(),
-    val trailers: List<MetaTrailer> = emptyList(),
+    val trailers: List<MetaTrailer> = emptyList(), // Live TV (fork)
     val originCountry: String? = null
 )
 
@@ -1831,7 +1831,7 @@ data class TmdbEntityRailPageResult(
     val hasMore: Boolean
 )
 
-private fun TmdbEpisode.toEnrichment(seasonPoster: String?, original: TmdbEpisode?): TmdbEpisodeEnrichment {
+private fun TmdbEpisode.toEnrichment(seasonPoster: String?, original: TmdbEpisode?): TmdbEpisodeEnrichment { // Live TV (fork)
     val title = original?.name?.takeIf { it.isNotBlank() } ?: name?.takeIf { it.isNotBlank() }
     val overview = original?.overview?.takeIf { it.isNotBlank() } ?: overview?.takeIf { it.isNotBlank() }
     val thumbnail = stillPath?.takeIf { it.isNotBlank() }?.let { "https://image.tmdb.org/t/p/w500$it" }

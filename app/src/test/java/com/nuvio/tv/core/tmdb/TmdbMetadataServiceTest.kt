@@ -94,6 +94,28 @@ class TmdbMetadataServiceTest {
     }
 
     @Test
+    fun `a failed original-language season shows display text and is tried again`() = runTest {
+        val api = mockk<TmdbApi>()
+        val show = mockk<TmdbEnrichment>()
+        every { show.language } returns "ko"
+        every { show.originCountry } returns "KR"
+        fun season(title: String) = Response.success(TmdbSeasonResponse(episodes = listOf(TmdbEpisode(1, title))))
+        coEvery { api.getTvSeasonDetails(118759, 1, any(), "en") } returns season("Display title")
+        coEvery { api.getTvSeasonDetails(118759, 1, any(), "ko-KR") } returnsMany listOf(
+            Response.error(503, "".toResponseBody()), season("원제")
+        )
+        val service = TmdbMetadataService(api)
+        suspend fun title() = service.fetchEpisodeEnrichment(
+            "118759", listOf(1), "en", OriginalLanguagePreference(), show
+        )[1 to 1]?.title
+
+        assertEquals("Display title", title())
+        assertEquals("원제", title())
+        assertEquals("원제", title())
+        coVerify(exactly = 2) { api.getTvSeasonDetails(118759, 1, any(), "ko-KR") }
+    }
+
+    @Test
     fun `original language partitions the cache and keeps the localized logo as fallback`() = runTest {
         val api = mockk<TmdbApi>()
         val details = TmdbDetailsResponse(
