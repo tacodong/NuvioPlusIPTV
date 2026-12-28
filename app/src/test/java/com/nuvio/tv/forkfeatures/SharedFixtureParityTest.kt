@@ -10,9 +10,17 @@ package com.nuvio.tv.forkfeatures
 
 import com.nuvio.tv.data.local.AVAILABLE_SUBTITLE_LANGUAGES
 import com.nuvio.tv.data.local.AVAILABLE_TMDB_LANGUAGES
+import com.nuvio.tv.data.local.VoiceSearchLanguageDataStore
+import com.nuvio.tv.data.local.VoiceSearchLanguages
+import com.nuvio.tv.inMemoryStoreFactory
 import com.nuvio.tv.livetv.ui.LiveTvSearchBridge
 import com.nuvio.tv.livetv.ui.titleMarks
+import com.nuvio.tv.profileManagerMock
 import com.nuvio.tv.ui.screens.player.PlayerSubtitleUtils
+import com.nuvio.tv.ui.screens.search.VOICE_SEARCH_LANGUAGE_OPTIONS
+import com.nuvio.tv.ui.screens.search.voiceSearchLanguageCode
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import nuvio.forkfeatures.Fixtures
@@ -76,6 +84,47 @@ class SharedFixtureParityTest {
             AVAILABLE_TMDB_LANGUAGES.map { it.code }.toSet() - catalog.obj("tmdbMetadata").list("choices").map { it.str("code") }.toSet(),
         )
     }
+
+    @Test
+    fun voiceSearchLanguageOptions() {
+        assertEquals(voice.getValue("options").strings(), VOICE_SEARCH_LANGUAGE_OPTIONS)
+    }
+
+    @Test
+    fun voiceSearchLanguageCodes() {
+        for (case in voice.list("codes")) {
+            val chosen = case.getValue("chosen").strings()
+            val expected = case.obj("expected")
+            // Device language has no code: its button says "Auto".
+            assertEquals(
+                expected.mapValues { (tag, _) -> expected.str(tag) },
+                chosen.filter { it != VoiceSearchLanguageDataStore.DEVICE_LANGUAGE }
+                    .associateWith { voiceSearchLanguageCode(it, chosen) },
+                case.toString(),
+            )
+        }
+    }
+
+    /** The rules are private to the data store, so this saves each pick and reads it back. */
+    @Test
+    fun voiceSearchLanguagePicks() = runBlocking {
+        for (case in voice.list("normalize")) {
+            val store = VoiceSearchLanguageDataStore(inMemoryStoreFactory(), profileManagerMock())
+            // The language in use before Save.
+            case.strOrNull("active")?.let { store.setChosen(listOf(it)) }
+            store.setChosen(case.getValue("chosen").strings())
+            val expected = case.obj("expected")
+            assertEquals(
+                VoiceSearchLanguages(expected.getValue("chosen").strings(), expected.str("active")),
+                store.languages.first(),
+                case.toString(),
+            )
+            store.cycleActive()
+            assertEquals(case.str("nextActive"), store.languages.first().active, case.toString())
+        }
+    }
+
+    private val voice get() = Fixtures.read("voice-search-languages", "voice-search-languages.json")
 
     private fun String.casedLikeShared(): String = if (this == "pt-br") "pt-BR" else this
 
