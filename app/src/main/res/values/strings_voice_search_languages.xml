@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_search_language_auto">Auto</string>
+    <string name="voice_search_language_device">Device language</string>
+    <string name="voice_search_languages_title">Voice search languages</string>
+    <string name="voice_search_languages_subtitle">Pick the languages you search in. Press the button next to the mic to switch between them, or hold it to change this list.</string>
+    <string name="cd_voice_search_language">Voice search language: %1$s</string>
+    <string name="voice_search_language_unsupported">This device can’t recognize %1$s. Pick another language, or add it in the device’s voice settings.</string>
+</resources>

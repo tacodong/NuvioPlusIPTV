@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_search_language_auto">Tự động</string>
+    <string name="voice_search_language_device">Ngôn ngữ thiết bị</string>
+    <string name="voice_search_languages_title">Ngôn ngữ tìm kiếm bằng giọng nói</string>
+    <string name="voice_search_languages_subtitle">Chọn các ngôn ngữ bạn dùng để tìm kiếm. Nhấn nút cạnh micrô để chuyển giữa chúng, hoặc nhấn giữ để thay đổi danh sách này.</string>
+    <string name="cd_voice_search_language">Ngôn ngữ tìm kiếm bằng giọng nói: %1$s</string>
+    <string name="voice_search_language_unsupported">Thiết bị này không nhận dạng được %1$s. Hãy chọn ngôn ngữ khác hoặc thêm ngôn ngữ đó trong cài đặt giọng nói của thiết bị.</string>
+</resources>

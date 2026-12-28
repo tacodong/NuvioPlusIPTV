@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_search_language_auto">אוטומטי</string>
+    <string name="voice_search_language_device">שפת המכשיר</string>
+    <string name="voice_search_languages_title">שפות לחיפוש קולי</string>
+    <string name="voice_search_languages_subtitle">בחרו את השפות שבהן אתם מחפשים. לחצו על הכפתור ליד המיקרופון כדי לעבור ביניהן, או החזיקו אותו כדי לשנות את הרשימה.</string>
+    <string name="cd_voice_search_language">שפת החיפוש הקולי: %1$s</string>
+    <string name="voice_search_language_unsupported">המכשיר הזה לא יכול לזהות %1$s. בחרו שפה אחרת או הוסיפו אותה בהגדרות הקול של המכשיר.</string>
+</resources>

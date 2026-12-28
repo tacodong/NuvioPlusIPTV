@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_search_language_auto">Auto</string>
+    <string name="voice_search_language_device">Eszköz nyelve</string>
+    <string name="voice_search_languages_title">Hangalapú keresés nyelvei</string>
+    <string name="voice_search_languages_subtitle">Válaszd ki, milyen nyelveken keresel. A mikrofon melletti gombbal válthatsz köztük, nyomva tartva pedig módosíthatod a listát.</string>
+    <string name="cd_voice_search_language">Hangalapú keresés nyelve: %1$s</string>
+    <string name="voice_search_language_unsupported">Ez az eszköz nem ismeri fel ezt a nyelvet: %1$s. Válassz másik nyelvet, vagy add hozzá az eszköz hangbeállításaiban.</string>
+</resources>

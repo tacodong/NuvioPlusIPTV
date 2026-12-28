@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_search_language_auto">Auto</string>
+    <string name="voice_search_language_device">Jazyk zařízení</string>
+    <string name="voice_search_languages_title">Jazyky hlasového vyhledávání</string>
+    <string name="voice_search_languages_subtitle">Vyberte jazyky, ve kterých vyhledáváte. Stisknutím tlačítka vedle mikrofonu mezi nimi přepínáte, podržením upravíte tento seznam.</string>
+    <string name="cd_voice_search_language">Jazyk hlasového vyhledávání: %1$s</string>
+    <string name="voice_search_language_unsupported">Toto zařízení neumí rozpoznat %1$s. Vyberte jiný jazyk nebo ho přidejte v hlasových nastaveních zařízení.</string>
+</resources>

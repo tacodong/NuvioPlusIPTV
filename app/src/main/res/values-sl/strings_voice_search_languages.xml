@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_search_language_auto">Samodejno</string>
+    <string name="voice_search_language_device">Jezik naprave</string>
+    <string name="voice_search_languages_title">Jeziki glasovnega iskanja</string>
+    <string name="voice_search_languages_subtitle">Izberite jezike, v katerih iščete. Pritisnite gumb ob mikrofonu za preklapljanje med njimi ali ga pridržite, da spremenite ta seznam.</string>
+    <string name="cd_voice_search_language">Jezik glasovnega iskanja: %1$s</string>
+    <string name="voice_search_language_unsupported">Ta naprava ne prepozna jezika %1$s. Izberite drug jezik ali ga dodajte v glasovnih nastavitvah naprave.</string>
+</resources>
