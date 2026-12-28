@@ -31,6 +31,7 @@ import com.nuvio.tv.R
 import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.data.local.AVAILABLE_TMDB_LANGUAGES
 import com.nuvio.tv.data.local.displayName
+import com.nuvio.tv.domain.model.normalizeOriginalLanguageOnly
 
 @Composable
 fun TmdbSettingsScreen(
@@ -54,6 +55,7 @@ fun TmdbSettingsContent(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showLanguageDialog by remember { mutableStateOf(false) }
+    var showOriginalLanguagesDialog by remember(uiState.enabled, uiState.preferOriginalLanguage) { mutableStateOf(false) }
 
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -134,6 +136,31 @@ fun TmdbSettingsContent(
                         enabled = uiState.enabled,
                         onClick = { showLanguageDialog = true }
                     )
+                }
+
+                if (uiState.enabled) {
+                    item(key = "tmdb_prefer_original_language") {
+                        SettingsToggleRow(
+                            title = stringResource(R.string.tmdb_prefer_original_language_title),
+                            subtitle = stringResource(R.string.tmdb_prefer_original_language_subtitle),
+                            checked = uiState.preferOriginalLanguage,
+                            onToggle = {
+                                viewModel.onEvent(TmdbSettingsEvent.TogglePreferOriginalLanguage(!uiState.preferOriginalLanguage))
+                            }
+                        )
+                    }
+                    if (uiState.preferOriginalLanguage) {
+                        item(key = "tmdb_original_language_only") {
+                            SettingsActionRow(
+                                title = stringResource(R.string.tmdb_original_language_only_title),
+                                subtitle = stringResource(R.string.tmdb_original_language_only_subtitle),
+                                value = uiState.originalLanguageOnly.takeIf { it.isNotEmpty() }
+                                    ?.joinToString { it.uppercase() }
+                                    ?: stringResource(R.string.tmdb_original_language_all),
+                                onClick = { showOriginalLanguagesDialog = true }
+                            )
+                        }
+                    }
                 }
 
                 item(key = "tmdb_artwork") {
@@ -264,6 +291,27 @@ fun TmdbSettingsContent(
             SettingsVerticalScrollIndicators(state = tmdbListState)
             }
         }
+    }
+
+    if (showOriginalLanguagesDialog) {
+        val options = (AVAILABLE_TMDB_LANGUAGES.map { it.code } + uiState.originalLanguageOnly)
+            .let(::normalizeOriginalLanguageOnly)
+            .map { code ->
+                val title = AVAILABLE_TMDB_LANGUAGES.firstOrNull { it.code == code }?.displayName ?: code.uppercase()
+                SettingsPickerOption(code, title, trailing = code.uppercase())
+            }
+            .sortedBy { it.title.lowercase() }
+        SettingsMultiChoiceDialog(
+            title = stringResource(R.string.tmdb_original_language_only_title),
+            subtitle = stringResource(R.string.tmdb_original_language_only_subtitle),
+            options = options,
+            selectedValues = uiState.originalLanguageOnly,
+            onValuesSelected = { languages ->
+                viewModel.onEvent(TmdbSettingsEvent.SetOriginalLanguageOnly(normalizeOriginalLanguageOnly(languages)))
+                showOriginalLanguagesDialog = false
+            },
+            onDismiss = { showOriginalLanguagesDialog = false }
+        )
     }
 
     if (showLanguageDialog) {

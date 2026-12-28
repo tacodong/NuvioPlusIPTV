@@ -91,6 +91,7 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GetApp
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Shuffle
@@ -130,6 +131,8 @@ fun HeroContentSection(
     onRateClick: () -> Unit = {},
     trailerAvailable: Boolean = false,
     onTrailerClick: () -> Unit = {},
+    originalLanguageOptedOut: Boolean? = null,
+    onToggleOriginalLanguage: () -> Unit = {},
     showRandomEpisodeButton: Boolean = false,
     episodeShuffle: com.nuvio.tv.domain.model.EpisodeShuffleSettings = com.nuvio.tv.domain.model.EpisodeShuffleSettings(),
     shuffleActionPending: Boolean = false,
@@ -366,6 +369,23 @@ fun HeroContentSection(
                                 onClick = onToggleMovieWatched,
                                 enabled = !isMovieWatchedPending,
                                 selected = isMovieWatched,
+                                toggleable = true,
+                                selectedContainerColor = Color.White,
+                                selectedContentColor = Color.Black,
+                                onFocused = onHeroActionFocused
+                            )
+                        }
+
+                        // Highlighted while the title shows in its original language.
+                        if (originalLanguageOptedOut != null) {
+                            ActionIconButton(
+                                icon = Icons.Default.Language,
+                                contentDescription = stringResource(
+                                    if (originalLanguageOptedOut) R.string.detail_show_in_original_language
+                                    else R.string.detail_show_in_display_language
+                                ),
+                                onClick = onToggleOriginalLanguage,
+                                selected = !originalLanguageOptedOut,
                                 toggleable = true,
                                 selectedContainerColor = Color.White,
                                 selectedContentColor = Color.Black,

@@ -208,7 +208,7 @@ class ProfileSettingsSyncService @Inject constructor(
         StreamBadgeSettingsDataStore.FEATURE,
         PluginDataStore.FEATURE,
         "trailer_settings",
-        "tmdb_settings",
+        TmdbSettingsDataStore.FEATURE,
         "mdblist_settings",
         "trakt_settings",
         "debrid_settings",

@@ -773,7 +773,8 @@ internal fun HomeViewModel.onItemFocusPipeline(item: MetaPreview) {
                         tmdbMetadataService.fetchEnrichment(
                             tmdbId = tmdbId,
                             contentType = item.type,
-                            language = currentTmdbSettings.language
+                            language = currentTmdbSettings.language,
+                            originalLanguagePreference = currentTmdbSettings.originalLanguagePreferenceFor(tmdbId, item.type)
                         )
                     }.getOrNull()
                 } else null
@@ -887,7 +888,8 @@ internal fun HomeViewModel.preloadAdjacentItemPipeline(item: MetaPreview) {
                         tmdbMetadataService.fetchEnrichment(
                             tmdbId = tmdbId,
                             contentType = item.type,
-                            language = currentTmdbSettings.language
+                            language = currentTmdbSettings.language,
+                            originalLanguagePreference = currentTmdbSettings.originalLanguagePreferenceFor(tmdbId, item.type)
                         )
                     }.getOrNull()
                 } else null

@@ -730,7 +730,8 @@ internal class PostPlayRecommendationController(
                     tmdbMetadataService.fetchEnrichment(
                         tmdbId = tmdbId,
                         contentType = candidateContentType,
-                        language = settings.language
+                        language = settings.language,
+                        originalLanguagePreference = settings.originalLanguagePreferenceFor(tmdbId, candidateContentType)
                     )
                 }
             } catch (cancelled: CancellationException) {
