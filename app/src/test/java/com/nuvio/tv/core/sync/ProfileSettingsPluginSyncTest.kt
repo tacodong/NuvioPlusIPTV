@@ -35,6 +35,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
@@ -125,6 +126,42 @@ class ProfileSettingsPluginSyncTest {
         val expectedOptOut = setOf("tv:118759", "movie:10997")
         assertEquals(expectedOptOut, restored[stringSetPreferencesKey("tmdb_original_language_opt_out")])
         assertEquals(expectedOptOut, tmdb.settings.first { it.originalLanguageOptOut == expectedOptOut }.originalLanguageOptOut)
+    }
+
+    // Live TV (fork)
+    @Test
+    fun `a sync without the original-language settings keeps them and one with any replaces all three`() = runTest(dispatcher) {
+        val prefer = booleanPreferencesKey("tmdb_prefer_original_language")
+        val only = stringSetPreferencesKey("tmdb_original_language_only")
+        val optOut = stringSetPreferencesKey("tmdb_original_language_opt_out")
+        val language = stringPreferencesKey("tmdb_language")
+        val useCredits = booleanPreferencesKey("tmdb_use_credits")
+        val harness = harness()
+        val store = harness.store(1, TmdbSettingsDataStore.FEATURE)
+        store.edit {
+            it[prefer] = true
+            it[only] = setOf("ja", "zh")
+            it[optOut] = setOf("tv:118759")
+            it[useCredits] = false
+        }
+
+        // An app without the option: its other TMDB settings still replace the local ones.
+        harness.remote[1] = tmdbSettings { put("tmdb_language", encodedString("fr")) }
+        harness.service.pullCurrentProfileFromRemote().getOrThrow()
+
+        assertEquals("fr", store.value[language])
+        assertEquals(null, store.value[useCredits])
+        assertEquals(true, store.value[prefer])
+        assertEquals(setOf("ja", "zh"), store.value[only])
+        assertEquals(setOf("tv:118759"), store.value[optOut])
+
+        // An app with it: the two names it doesn't send are cleared too.
+        harness.remote[1] = tmdbSettings { put("tmdb_prefer_original_language", encodedBoolean(false)) }
+        harness.service.pullCurrentProfileFromRemote().getOrThrow()
+
+        assertEquals(false, store.value[prefer])
+        assertEquals(null, store.value[only])
+        assertEquals(null, store.value[optOut])
     }
 
     @Test
@@ -408,6 +445,11 @@ class ProfileSettingsPluginSyncTest {
     private fun encodedString(value: String) = buildJsonObject {
         put("type", "string")
         put("value", value)
+    }
+
+    private fun tmdbSettings(build: JsonObjectBuilder.() -> Unit) = buildJsonObject {
+        put("version", 1)
+        put("features", buildJsonObject { put(TmdbSettingsDataStore.FEATURE, buildJsonObject(build)) })
     }
 
     private fun settings(pluginSettings: JsonObject?, theme: String? = null) = buildJsonObject {
