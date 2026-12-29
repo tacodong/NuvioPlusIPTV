@@ -36,14 +36,14 @@ class SportsAddonCatalogTest {
             "720P" to "USA NBA 04: Minnesota Timberwolves vs Denver…", "720P" to "UK: VIP ESPN",
             "720P" to "USA: NBA DENVER NUGGETS", "360P" to "USA: NBA MINNESOTA TIMBERWOLVES", "2160P" to "CA| SPORTSNET ONE 4K")
         val kept = liveOf(listOf(first + late)).map { it.channel.key.substringAfterLast(':').toInt() }
-        // The six that name a team, the 4K one, then the first of the other 1080p ones; still in the add-on's order.
-        assertEquals((0..7) + listOf(12, 14, 15, 16), kept)
+        // The six that name a team, then the first others; still in the add-on's order. The 4K one names no team.
+        assertEquals((0..8) + listOf(12, 14, 15), kept)
     }
 
-    @Test fun `a second listing of the game isn't lost behind a full first one`() = runBlocking {
-        val live = liveOf(listOf(List(12) { "480P" to "Feed $it" }, listOf("1080P" to "ESPN")))
+    @Test fun `the game's own feed in a second listing isn't lost behind a full first one`() = runBlocking {
+        val live = liveOf(listOf(List(12) { "1080P" to "Feed $it" }, listOf("720P" to "Timberwolves vs Nuggets")))
         assertEquals(12, live.size)
-        assertEquals("1080P · Live · ESPN", live.last().channel.name)
+        assertEquals("720P · Live · Timberwolves vs Nuggets", live.last().channel.name)
     }
 
     @Test fun `twelve streams or fewer stay as the add-on listed them`() = runBlocking {

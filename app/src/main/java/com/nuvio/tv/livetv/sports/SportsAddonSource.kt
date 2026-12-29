@@ -169,23 +169,22 @@ class SportsAddonSource @Inject constructor(
                 )
             }
         }
-        bestOf(ev, out)
+        ownFirst(ev, out)
     }
 
     /**
-     * The [MAX_STREAMS] of an add-on's streams to keep, in the add-on's own order: the ones named after
-     * the teams, then the best picture. Some add-ons list over a hundred, the game's own channels far down.
+     * The [MAX_STREAMS] of an add-on's streams to keep: the ones named after a team, then the first
+     * others, all in the add-on's own order. Some add-ons list over a hundred, the game's own far down.
      */
-    private fun bestOf(ev: SportsEvent, found: List<ChannelMatch>): List<ChannelMatch> {
+    private fun ownFirst(ev: SportsEvent, found: List<ChannelMatch>): List<ChannelMatch> {
         if (found.size <= MAX_STREAMS) return found
-        val teams = listOfNotNull(ev.away, ev.home).map { teamNames(it.team) }
-        val best = found.map { m ->
+        val teams = listOfNotNull(ev.away, ev.home).flatMap { teamNames(it.team) }
+        val (own, others) = found.partition { m ->
             val name = SportsCatalog.norm(m.channel.name)
-            Triple(m.channel.key, teams.count { names -> names.any { it in name } },
-                sportsMatchQuality(m.channel.name, m.quality)?.height ?: 0)
-        }.sortedWith(compareByDescending<Triple<String, Int, Int>> { it.second }.thenByDescending { it.third })
-            .take(MAX_STREAMS).mapTo(HashSet()) { it.first }
-        return found.filter { it.channel.key in best }
+            teams.any { it in name }
+        }
+        val keep = (own + others).take(MAX_STREAMS).mapTo(HashSet()) { it.channel.key }
+        return found.filter { it.channel.key in keep }
     }
 
     /** The add-on's listing each live stream came from, by the stream's key without its number (see [renew]). */
