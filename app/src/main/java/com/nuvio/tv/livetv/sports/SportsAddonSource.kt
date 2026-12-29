@@ -169,7 +169,23 @@ class SportsAddonSource @Inject constructor(
                 )
             }
         }
-        out.take(MAX_STREAMS)
+        bestOf(ev, out)
+    }
+
+    /**
+     * The [MAX_STREAMS] of an add-on's streams to keep, in the add-on's own order: the ones named after
+     * the teams, then the best picture. Some add-ons list over a hundred, the game's own channels far down.
+     */
+    private fun bestOf(ev: SportsEvent, found: List<ChannelMatch>): List<ChannelMatch> {
+        if (found.size <= MAX_STREAMS) return found
+        val teams = listOfNotNull(ev.away, ev.home).map { teamNames(it.team) }
+        val best = found.map { m ->
+            val name = SportsCatalog.norm(m.channel.name)
+            Triple(m.channel.key, teams.count { names -> names.any { it in name } },
+                sportsMatchQuality(m.channel.name, m.quality)?.height ?: 0)
+        }.sortedWith(compareByDescending<Triple<String, Int, Int>> { it.second }.thenByDescending { it.third })
+            .take(MAX_STREAMS).mapTo(HashSet()) { it.first }
+        return found.filter { it.channel.key in best }
     }
 
     /** The add-on's listing each live stream came from, by the stream's key without its number (see [renew]). */
@@ -220,7 +236,7 @@ class SportsAddonSource @Inject constructor(
         class Vod(val g: AddonGame, val s: AddonStream, val i: Int, val kind: VodKind, val res: Int?, val single: Boolean)
         val all = ArrayList<Vod>()
         // Every found game's videos are asked for at once.
-        val fetched = hits.map { (g, listKind) -> async { Triple(g, listKind, streamsOf(g)) } }.awaitAll()
+        val fetched = hits.map { (g, listKind) -> async { Triple(g, listKind, streamsOf(g).take(MAX_STREAMS)) } }.awaitAll()
         for ((g, listKind, streams) in fetched) {
             streams.forEachIndexed { i, st ->
                 all += Vod(g, st, i, vodKind(st.info, listKind), resolution(st.info), streams.size == 1)
@@ -461,7 +477,7 @@ class SportsAddonSource @Inject constructor(
                     .map { it.trim() }.filter { it.isNotEmpty() }
                     .joinToString(" · ").let { shortLabel(it) }
                 AddonStream(link, first.ifBlank { g.addon.displayName }, s.behaviorHints?.proxyHeaders?.request.orEmpty(), info)
-            }.distinctBy { it.url }.take(MAX_STREAMS)
+            }.distinctBy { it.url }
             else -> emptyList()
         }
     }

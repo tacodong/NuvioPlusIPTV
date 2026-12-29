@@ -24,6 +24,55 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SportsAddonCatalogTest {
+    /** From an add-on's 120 streams for this game on Dec 28, 2026: its first twelve, then some of the later ones. */
+    @Test fun `the game's own feeds are kept when an add-on lists more than twelve`() = runBlocking {
+        val first = listOf(
+            "NBA: Timberwolves vs Nuggets", "Timberwolves vs Nuggets", "Denver Nuggets vs Minnesota Timberwolves",
+            "USA 24/7 | DOCTOR WHO", "USA 24/7 | WHO KILLED SARA?", "USA 24/7 | TARONGA: WHO'S WHO IN THE ZOO",
+            "LA: ESPN", "CA: SPORTSNET WEST", "CA: SPORTSNET ONTARIO", "CA: SPORTSNET PACIFIC", "MEX: ESPN 2",
+            "USA: CBS SALT LAKE CITY KUTV"
+        ).map { "1080P" to it }
+        val late = listOf(
+            "720P" to "USA NBA 04: Minnesota Timberwolves vs Denver…", "720P" to "UK: VIP ESPN",
+            "720P" to "USA: NBA DENVER NUGGETS", "360P" to "USA: NBA MINNESOTA TIMBERWOLVES", "2160P" to "CA| SPORTSNET ONE 4K")
+        val kept = liveOf(listOf(first + late)).map { it.channel.key.substringAfterLast(':').toInt() }
+        // The six that name a team, the 4K one, then the first of the other 1080p ones; still in the add-on's order.
+        assertEquals((0..7) + listOf(12, 14, 15, 16), kept)
+    }
+
+    @Test fun `a second listing of the game isn't lost behind a full first one`() = runBlocking {
+        val live = liveOf(listOf(List(12) { "480P" to "Feed $it" }, listOf("1080P" to "ESPN")))
+        assertEquals(12, live.size)
+        assertEquals("1080P · Live · ESPN", live.last().channel.name)
+    }
+
+    @Test fun `twelve streams or fewer stay as the add-on listed them`() = runBlocking {
+        val live = liveOf(listOf(listOf("480P" to "One", "1080P" to "Two", "720P" to "Three")))
+        assertEquals(listOf("480P · Live · One", "1080P · Live · Two", "720P · Live · Three"), live.map { it.channel.name })
+    }
+
+    /** What the app keeps for a live game that an add-on lists once per entry of [listings] (quality to title). */
+    private suspend fun liveOf(listings: List<List<Pair<String, String>>>): List<ChannelMatch> {
+        val base = "https://sports.example.invalid"
+        fun side(name: String, city: String, home: Boolean) = Side(
+            TeamInfo("nba", name, name, "$city $name", name.take(3), city, null, null, null), null, null, false, home)
+        val game = SportsEvent("game", "nba", System.currentTimeMillis(), true, GameState.LIVE,
+            "Minnesota Timberwolves at Denver Nuggets", null, null,
+            side("Timberwolves", "Minnesota", false), side("Nuggets", "Denver", true))
+        val addon = Addon(id = "fixture", name = "Fixture", version = "1", description = null, logo = null, baseUrl = base,
+            catalogs = listOf(CatalogDescriptor(ContentType.TV, "sport", "live", "Live")), types = emptyList(), resources = emptyList())
+        val installed = mockk<AddonRepository>()
+        every { installed.getInstalledAddons() } returns flowOf(listOf(addon))
+        val api = mockk<AddonApi>()
+        val metas = listings.indices.map { MetaPreviewDto(id = "g$it", type = "sport", name = "Denver Nuggets vs Minnesota Timberwolves") }
+        coEvery { api.getCatalog("$base/catalog/sport/live.json") } returns Response.success(CatalogResponseDto(metas))
+        listings.forEachIndexed { g, rows ->
+            val streams = rows.mapIndexed { i, (quality, title) -> StreamDto(name = "$quality · Live", title = title, url = "$base/$g/$i.m3u8") }
+            coEvery { api.getStreams("$base/stream/sport/g$g.json") } returns Response.success(StreamResponseDto(streams))
+        }
+        return SportsAddonSource(mockk(), api, installed).findLive(game)
+    }
+
     @Test fun `a finished game requests replay by default and only an explicit live lookup returns the broadcast`() = runBlocking {
         val base = "https://sports.example.invalid"
         val game = SportsEvent("game", "nfl", System.currentTimeMillis(), true, GameState.POST,
