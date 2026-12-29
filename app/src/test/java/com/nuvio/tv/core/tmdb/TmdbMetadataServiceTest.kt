@@ -16,6 +16,7 @@ import com.nuvio.tv.data.remote.api.TmdbDetailsResponse
 import com.nuvio.tv.data.remote.api.TmdbDiscoverResponse
 import com.nuvio.tv.data.remote.api.TmdbDiscoverResult
 import com.nuvio.tv.data.remote.api.TmdbEpisode
+import com.nuvio.tv.data.remote.api.TmdbImage
 import com.nuvio.tv.data.remote.api.TmdbImagesResponse
 import com.nuvio.tv.data.remote.api.TmdbMovieReleaseDatesResponse
 import com.nuvio.tv.data.remote.api.TmdbNetwork
@@ -27,8 +28,11 @@ import com.nuvio.tv.data.remote.api.TmdbSeasonResponse
 import com.nuvio.tv.data.remote.api.TmdbTvContentRatingsResponse
 import com.nuvio.tv.data.remote.api.TmdbVideosResponse
 import com.nuvio.tv.domain.model.ContentType
+import com.nuvio.tv.domain.model.OriginalLanguagePreference
+import com.nuvio.tv.domain.model.TmdbSettings
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +55,109 @@ import java.util.concurrent.atomic.AtomicInteger
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TmdbMetadataServiceTest {
+
+    @Test
+    fun `episode translations only replace nonblank text and partition the season cache`() = runTest {
+        val api = mockk<TmdbApi>()
+        val show = mockk<TmdbEnrichment>()
+        every { show.language } returns "ko"
+        every { show.originCountry } returns "KR"
+        val display = listOf(
+            TmdbEpisode(1, "Display title", "Display overview", "/still.jpg", "2024-01-01", 45),
+            TmdbEpisode(2, "Display title 2", "Display overview 2"),
+            TmdbEpisode(3, "Display title 3", "Display overview 3")
+        )
+        coEvery { api.getTvSeasonDetails(118759, 1, any(), "en-US") } returns
+            Response.success(TmdbSeasonResponse(episodes = display, posterPath = "/season.jpg"))
+        coEvery { api.getTvSeasonDetails(118759, 1, any(), "ko-KR") } returns
+            Response.success(TmdbSeasonResponse(episodes = listOf(
+                TmdbEpisode(1, "원제", " ", "/other.jpg", "2020-01-01", 60),
+                TmdbEpisode(2, " ", "원문")
+            ), posterPath = "/other-season.jpg"))
+        val service = TmdbMetadataService(api)
+        suspend fun fetch(preference: OriginalLanguagePreference? = null) =
+            service.fetchEpisodeEnrichment("118759", listOf(1), "en_US", preference, show)
+
+        val plain = service.fetchEpisodeEnrichment("118759", listOf(1), "en-US")
+        assertEquals(plain, fetch())
+        assertEquals(plain, fetch(OriginalLanguagePreference(listOf("ja"))))
+        coVerify(exactly = 1) { api.getTvSeasonDetails(118759, 1, any(), any()) }
+
+        val localized = fetch(OriginalLanguagePreference())
+        assertEquals(plain[1 to 1]?.copy(title = "원제"), localized[1 to 1])
+        assertEquals(plain[1 to 2]?.copy(overview = "원문"), localized[1 to 2])
+        assertEquals(plain[1 to 3], localized[1 to 3])
+        assertEquals(localized, fetch(OriginalLanguagePreference(listOf("ko"))))
+        assertEquals(plain, fetch())
+        coVerify(exactly = 2) { api.getTvSeasonDetails(118759, 1, any(), "en-US") }
+        coVerify(exactly = 1) { api.getTvSeasonDetails(118759, 1, any(), "ko-KR") }
+    }
+
+    @Test
+    fun `a failed original-language season shows display text and is tried again`() = runTest {
+        val api = mockk<TmdbApi>()
+        val show = mockk<TmdbEnrichment>()
+        every { show.language } returns "ko"
+        every { show.originCountry } returns "KR"
+        fun season(title: String) = Response.success(TmdbSeasonResponse(episodes = listOf(TmdbEpisode(1, title))))
+        coEvery { api.getTvSeasonDetails(118759, 1, any(), "en") } returns season("Display title")
+        coEvery { api.getTvSeasonDetails(118759, 1, any(), "ko-KR") } returnsMany listOf(
+            Response.error(503, "".toResponseBody()), season("원제")
+        )
+        val service = TmdbMetadataService(api)
+        suspend fun title() = service.fetchEpisodeEnrichment(
+            "118759", listOf(1), "en", OriginalLanguagePreference(), show
+        )[1 to 1]?.title
+
+        assertEquals("Display title", title())
+        assertEquals("원제", title())
+        assertEquals("원제", title())
+        coVerify(exactly = 2) { api.getTvSeasonDetails(118759, 1, any(), "ko-KR") }
+    }
+
+    @Test
+    fun `original language partitions the cache and keeps the localized logo as fallback`() = runTest {
+        val api = mockk<TmdbApi>()
+        val details = TmdbDetailsResponse(
+            id = 10997,
+            title = "Farewell My Concubine",
+            originalTitle = "霸王别姬",
+            originalLanguage = "zh",
+            overview = "Two Peking opera performers."
+        )
+        val englishLogo = TmdbImage(filePath = "/english.png", iso6391 = "en")
+        coEvery { api.getMovieDetails(10997, any(), "en-US", null) } returns Response.success(details)
+        coEvery { api.getMovieDetails(10997, any(), "en-US", "translations") } returns Response.success(details)
+        coEvery { api.getMovieImages(10997, any(), "en,en-US,en,null") } returns
+            Response.success(TmdbImagesResponse(logos = listOf(englishLogo)))
+        coEvery { api.getMovieImages(10997, any(), "zh,cn,en,en-US,null") } returnsMany listOf(
+            Response.success(TmdbImagesResponse(logos = listOf(englishLogo, TmdbImage("/chinese.png", "zh", "CN")))),
+            Response.success(TmdbImagesResponse(logos = listOf(englishLogo)))
+        )
+        coEvery { api.getMovieCredits(any(), any(), any()) } returns Response.success(TmdbCreditsResponse())
+        coEvery { api.getMovieReleaseDates(any(), any()) } returns Response.success(TmdbMovieReleaseDatesResponse())
+        coEvery { api.getMovieVideos(any(), any(), any()) } returns Response.success(TmdbVideosResponse(id = 10997))
+        val service = TmdbMetadataService(api)
+
+        suspend fun fetch(preference: OriginalLanguagePreference? = null) =
+            service.fetchEnrichment("10997", ContentType.MOVIE, "en_US", preference)
+
+        val off = fetch()
+        val on = fetch(OriginalLanguagePreference())
+        assertEquals(details.title, off?.localizedTitle)
+        assertEquals(details.originalTitle, on?.localizedTitle)
+        assertEquals(details.overview, on?.description)
+        assertEquals("https://image.tmdb.org/t/p/w500/chinese.png", on?.logo)
+        assertEquals(off, fetch(TmdbSettings(enabled = true, originalLanguageOnly = listOf("zh")).originalLanguagePreference))
+        val restricted = fetch(OriginalLanguagePreference(listOf("zh", "ja")))
+        assertEquals(details.originalTitle, restricted?.localizedTitle)
+        assertEquals(off?.logo, restricted?.logo)
+        assertEquals(restricted, fetch(OriginalLanguagePreference(listOf(" JA ", "zh", "ja"))))
+        coVerify(exactly = 1) { api.getMovieDetails(10997, any(), "en-US", null) }
+        coVerify(exactly = 2) { api.getMovieDetails(10997, any(), "en-US", "translations") }
+        coVerify(exactly = 1) { api.getMovieImages(10997, any(), "en,en-US,en,null") }
+        coVerify(exactly = 2) { api.getMovieImages(10997, any(), "zh,cn,en,en-US,null") }
+    }
 
     @Test
     fun `fetchEnrichment maps tmdb ids onto production and network companies`() = runTest {

@@ -2,6 +2,7 @@ package com.nuvio.tv.ui.screens.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.data.local.TmdbSettingsDataStore
 import com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache
 import com.nuvio.tv.data.trailer.TrailerService
@@ -21,7 +22,8 @@ class TmdbSettingsViewModel @Inject constructor(
     private val dataStore: TmdbSettingsDataStore,
     private val trailerService: TrailerService,
     private val metaRepository: MetaRepository,
-    private val cwEnrichmentCache: ContinueWatchingEnrichmentCache
+    private val cwEnrichmentCache: ContinueWatchingEnrichmentCache,
+    private val profileManager: ProfileManager // Live TV (fork)
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TmdbSettingsUiState())
@@ -52,6 +54,20 @@ class TmdbSettingsViewModel @Inject constructor(
                     trailerService.clearCache()
                 }
             }
+            is TmdbSettingsEvent.TogglePreferOriginalLanguage -> { // Live TV (fork)
+                val profileId = profileManager.activeProfileId.value
+                update {
+                    dataStore.setPreferOriginalLanguage(event.enabled)
+                    cwEnrichmentCache.clearAll(profileId)
+                }
+            }
+            is TmdbSettingsEvent.SetOriginalLanguageOnly -> if (event.languages != _uiState.value.originalLanguageOnly) {
+                val profileId = profileManager.activeProfileId.value
+                update {
+                    dataStore.setOriginalLanguageOnly(event.languages)
+                    cwEnrichmentCache.clearAll(profileId)
+                }
+            }
             is TmdbSettingsEvent.ToggleArtwork -> update { dataStore.setUseArtwork(event.enabled) }
             is TmdbSettingsEvent.ToggleBasicInfo -> update { dataStore.setUseBasicInfo(event.enabled) }
             is TmdbSettingsEvent.ToggleDetails -> update { dataStore.setUseDetails(event.enabled) }
@@ -76,6 +92,8 @@ data class TmdbSettingsUiState(
     val modernHomeEnabled: Boolean = false,
     val enrichContinueWatching: Boolean = true,
     val language: String = "en",
+    val preferOriginalLanguage: Boolean = false, // Live TV (fork)
+    val originalLanguageOnly: List<String> = emptyList(),
     val useArtwork: Boolean = true,
     val useBasicInfo: Boolean = true,
     val useDetails: Boolean = true,
@@ -93,6 +111,8 @@ data class TmdbSettingsUiState(
         modernHomeEnabled = settings.modernHomeEnabled,
         enrichContinueWatching = settings.enrichContinueWatching,
         language = settings.language,
+        preferOriginalLanguage = settings.preferOriginalLanguage, // Live TV (fork)
+        originalLanguageOnly = settings.originalLanguageOnly,
         useArtwork = settings.useArtwork,
         useBasicInfo = settings.useBasicInfo,
         useDetails = settings.useDetails,
@@ -112,6 +132,8 @@ sealed class TmdbSettingsEvent {
     data class ToggleModernHomeEnabled(val enabled: Boolean) : TmdbSettingsEvent()
     data class ToggleEnrichContinueWatching(val enabled: Boolean) : TmdbSettingsEvent()
     data class SetLanguage(val language: String) : TmdbSettingsEvent()
+    data class TogglePreferOriginalLanguage(val enabled: Boolean) : TmdbSettingsEvent() // Live TV (fork)
+    data class SetOriginalLanguageOnly(val languages: List<String>) : TmdbSettingsEvent()
     data class ToggleArtwork(val enabled: Boolean) : TmdbSettingsEvent()
     data class ToggleBasicInfo(val enabled: Boolean) : TmdbSettingsEvent()
     data class ToggleDetails(val enabled: Boolean) : TmdbSettingsEvent()

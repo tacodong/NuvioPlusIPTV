@@ -163,6 +163,13 @@ private val credentialProfileSettingsKeys = mapOf(
     "animeskip_settings" to setOf("animeskip_client_id")
 )
 
+// Live TV (fork): the original-language settings, which older apps sync without.
+private val originalLanguageProfileSettingsKeys = setOf(
+    "tmdb_prefer_original_language",
+    "tmdb_original_language_only",
+    "tmdb_original_language_opt_out"
+)
+
 internal fun shouldExcludePreferenceFromProfileSettingsSync(feature: String, keyName: String): Boolean {
     return when {
         feature == "layout_settings" && keyName in catalogKeysExcludedFromProfileSettingsBlob -> true
@@ -208,7 +215,7 @@ class ProfileSettingsSyncService @Inject constructor(
         StreamBadgeSettingsDataStore.FEATURE,
         PluginDataStore.FEATURE,
         "trailer_settings",
-        "tmdb_settings",
+        TmdbSettingsDataStore.FEATURE, // Live TV (fork)
         "mdblist_settings",
         "trakt_settings",
         "debrid_settings",
@@ -532,6 +539,12 @@ class ProfileSettingsSyncService @Inject constructor(
                 profileDataStoreFactory.get(profileId, feature).edit { mutablePrefs ->
                     val policyEntries=mutablePrefs.asMap().filterKeys { !com.nuvio.tv.settings.sharing.SharingTransfer.coreAllowed(feature,it.name,profileId,matchSource,matchSource==null) }
                     val preservedEntries = captureLocalOnlyPreferenceEntries(feature, mutablePrefs)
+                    // Live TV (fork): a sync without any of these comes from an app that lacks the option, so
+                    // keep them; one with any replaces all three. A matched profile always mirrors its source.
+                    val keptOriginalLanguage = if (
+                        feature == TmdbSettingsDataStore.FEATURE && matchSource == null &&
+                        featureJson.keys.none { it in originalLanguageProfileSettingsKeys }
+                    ) mutablePrefs.asMap().filterKeys { it.name in originalLanguageProfileSettingsKeys } else emptyMap()
                     val priorDiscoverLocation = if (feature == "layout_settings") {
                         mutablePrefs[stringPreferencesKey("discover_location")]
                     } else null
@@ -576,7 +589,7 @@ class ProfileSettingsSyncService @Inject constructor(
                     }
 
                     restorePreferenceEntries(mutablePrefs, preservedEntries)
-                    policyEntries.forEach { (key,value) ->
+                    (keptOriginalLanguage + policyEntries).forEach { (key,value) -> // Live TV (fork)
                         @Suppress("UNCHECKED_CAST")
                         mutablePrefs[key as Preferences.Key<Any>]=value
                     }
